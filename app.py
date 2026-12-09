@@ -1883,3 +1883,213 @@ with tab_hourly:
                         width=2.5,
                     ),
                     marker=dict(size=7),
+                )
+            )
+
+    fig_hourly_mat.update_layout(
+        hovermode="x unified",
+        template="plotly_white",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1,
+            title="",
+        ),
+        margin=dict(l=10, r=10, t=35, b=10),
+        height=430,
+    )
+    fig_hourly_mat.update_xaxes(
+        title_text="Time of Day (24h Clock)",
+        tickmode="array",
+        tickvals=tick_2h,
+        tickangle=0,
+    )
+    fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
+
+    st.plotly_chart(fig_hourly_mat, use_container_width=True)
+
+    with st.expander("📋 View Hourly Sample Type Arrival Table"):
+        mat_table_display = hr_mat_pivot[sample_types_list].copy()
+        mat_table_display.index = hours_windows_table
+        mat_table_display.index.name = "Time-of-Day Window (24h)"
+        mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
+        st.dataframe(
+            mat_table_display.reset_index(),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+# ---------------------------------------------------------
+# TAB 7: OFFLINE INSTANT COMPARISON BOT (NO API KEY NEEDED)
+# ---------------------------------------------------------
+with tab_chatbot:
+    st.subheader("💬 Offline Lab Data Comparison Bot")
+    st.caption(
+        f"100% local & offline — compares tests, dates, rerun rates, TATs, and instruments directly in Python. Active date: **{selected_date}**."
+    )
+
+    if "offline_chat_history" not in st.session_state:
+        st.session_state["offline_chat_history"] = [
+            {
+                "role": "assistant",
+                "content": (
+                    f"Ready! All calculations run **100% locally** on your uploaded file ({len(sorted_dates)} dates). "
+                    "Use the quick buttons below or type any comparison query (e.g., `Compare GLU vs TSH` or `Compare 2026-10-05 vs 2026-10-06`)."
+                ),
+            }
+        ]
+
+    # Interactive Side-by-Side Test Picker + Quick Buttons
+    avail_tests_chat = sorted(
+        df[COL_TEST_NAME].dropna().astype(str).unique().tolist()
+    )
+    picker_c1, picker_c2, picker_c3 = st.columns([1.2, 1.2, 1])
+    with picker_c1:
+        comp_test_a = st.selectbox(
+            "Quick Test A:",
+            avail_tests_chat,
+            index=0 if avail_tests_chat else None,
+            key="comp_test_a",
+        )
+    with picker_c2:
+        comp_test_b = st.selectbox(
+            "Quick Test B:",
+            avail_tests_chat,
+            index=1 if len(avail_tests_chat) > 1 else 0,
+            key="comp_test_b",
+        )
+    with picker_c3:
+        st.markdown("<br>", unsafe_allow_html=True)
+        compare_selected_btn = st.button(
+            "⚖️ Compare Selected Tests",
+            use_container_width=True,
+            type="primary",
+        )
+
+    q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
+    quick_prompt = None
+    if compare_selected_btn and comp_test_a and comp_test_b:
+        quick_prompt = (
+            f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
+        )
+    if q_col1.button(
+        "📅 Compare Peak Test vs. Peak Sample Day",
+        use_container_width=True,
+    ):
+        quick_prompt = (
+            f"Compare {peak_test_date} vs {peak_sample_date}"
+            if peak_test_date != peak_sample_date
+            else f"Compare {sorted_dates[0]} vs {sorted_dates[-1]}"
+        )
+    if q_col2.button(
+        f"🔄 Top 5 Rerun Tests ({selected_date})",
+        use_container_width=True,
+    ):
+        quick_prompt = f"Top 5 rerun tests on {selected_date}"
+    if q_col3.button(
+        f"⏱️ Top 5 Slowest TAT Tests ({selected_date})",
+        use_container_width=True,
+    ):
+        quick_prompt = f"Top 5 slowest TAT tests on {selected_date}"
+    if q_col4.button("🗑️ Clear", use_container_width=True):
+        st.session_state["offline_chat_history"] = []
+        st.rerun()
+
+    st.markdown("---")
+
+    # Render Chat History
+    chat_container = st.container(height=400)
+    with chat_container:
+        for msg in st.session_state["offline_chat_history"]:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+
+    # User Question Input Form
+    with st.form("offline_chat_form", clear_on_submit=True):
+        inp_col, btn_col = st.columns([5, 1])
+        user_question = inp_col.text_input(
+            "Type a comparison query...",
+            placeholder=f"e.g., Compare GLU vs CREA or Compare {sorted_dates[0]} vs {sorted_dates[-1]}",
+            label_visibility="collapsed",
+        )
+        send_clicked = btn_col.form_submit_button(
+            "Compare ⚡", use_container_width=True, type="primary"
+        )
+
+    active_prompt = quick_prompt or (
+        user_question.strip()
+        if send_clicked and user_question.strip()
+        else None
+    )
+
+    if active_prompt:
+        st.session_state["offline_chat_history"].append({
+            "role": "user",
+            "content": active_prompt,
+        })
+        reply = run_offline_comparison_bot(
+            active_prompt,
+            df_raw,
+            df,
+            selected_date,
+            peak_test_date,
+            peak_sample_date,
+        )
+        st.session_state["offline_chat_history"].append({
+            "role": "assistant",
+            "content": reply,
+        })
+        st.rerun()
+
+# =========================================================
+# SIDEBAR EXCEL EXPORT GENERATOR
+# =========================================================
+output = io.BytesIO()
+with pd.ExcelWriter(output, engine="openpyxl") as writer:
+    assay_summary_excel.to_excel(
+        writer, sheet_name="Assay Summary (CC vs IM)", index=False
+    )
+    rerun_summary_df.to_excel(
+        writer, sheet_name="Rerun Rate Summary", index=False
+    )
+    df_per_test_tat.to_excel(
+        writer, sheet_name="Test TAT Details", index=False
+    )
+    test_combo_freq.to_excel(
+        writer, sheet_name="Test & Inst Combos", index=False
+    )
+    inst_combo_freq.drop(columns=["Top_Tests_Hover"], errors="ignore").to_excel(
+        writer, sheet_name="Overall Inst Combos", index=False
+    )
+    daily_overview_display.to_excel(
+        writer, sheet_name="Daily Volume Overview", index=False
+    )
+    if not rerun_raw_df.empty:
+        rerun_raw_df.drop(
+            columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
+            errors="ignore",
+        ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
+    if test_log_export is not None:
+        safe_sheet = re.sub(
+            r"[\\/*?:\[\]]", "_", f"TestAnalysis_{selected_test}"
+        )[:31]
+        test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
+    df.drop(
+        columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
+        errors="ignore",
+    ).to_excel(writer, sheet_name="Raw Selected Date Data", index=False)
+
+excel_data = output.getvalue()
+
+with export_placeholder.container():
+    st.markdown("### 3. Export Report")
+    st.download_button(
+        label=f"📥 Download Excel ({selected_date})",
+        data=excel_data,
+        file_name=f"Lab_Report_{selected_date}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        type="primary",
+    )
