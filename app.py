@@ -574,7 +574,7 @@ tab_overview, tab_reruns, tab_test_specific, tab_workflows, tab_hourly = st.tabs
     "🧬 Assay & Volume Overview",
     "🔄 Rerun Rate Analysis",
     "🧪 Test Specific Analysis",
-    "⚙️ Test & Instrument Workflows",
+    "⚙️ Test combination & Instrument selection",
     "📈 Hourly Arrival Pattern",
 ])
 
@@ -1062,7 +1062,7 @@ with tab_test_specific:
             )
 
 # ---------------------------------------------------------
-# TAB 4: TEST & INSTRUMENT WORKFLOWS
+# TAB 4: TEST COMBINATION & INSTRUMENT SELECTION
 # ---------------------------------------------------------
 with tab_workflows:
     wf_col1, wf_col2 = st.columns([1.2, 1], gap="large")
