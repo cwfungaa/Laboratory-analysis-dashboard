@@ -855,13 +855,11 @@ df_inst_clean["Inst_Clean"] = (
     df_inst_clean[COL_INSTRUMENT].fillna("Unassigned").astype(str)
 )
 
-# Map each Unique_Tube_ID to its Instrument Combination
 tube_inst_map = sample_level_df[["Unique_Tube_ID", "Instruments_Used"]]
 df_with_inst_combo = df_inst_clean.merge(
     tube_inst_map, on="Unique_Tube_ID", how="left"
 )
 
-# Build per-instrument-combination test summary (Top tests & full list)
 inst_test_breakdown = (
     df_with_inst_combo.groupby(["Instruments_Used", COL_TEST_NAME])
     .size()
@@ -879,6 +877,7 @@ for inst_combo_val, cnt_samples in (
         inst_test_breakdown["Instruments_Used"] == inst_combo_val
     ]
     total_runs_on_inst = int(sub_tests["Test_Runs"].sum())
+    distinct_tests_cnt = int(len(sub_tests))
     all_tests_str = ", ".join(
         f"{r[COL_TEST_NAME]} ({int(r['Test_Runs'])})"
         for _, r in sub_tests.iterrows()
@@ -894,6 +893,7 @@ for inst_combo_val, cnt_samples in (
         "Instrument Combination": inst_combo_val,
         "Sample Count": int(cnt_samples),
         "Total Test Runs": total_runs_on_inst,
+        "Distinct Assays": distinct_tests_cnt,
         "Tests Performed (Count)": all_tests_str,
         "Top_Tests_Hover": top_tests_hover,
     })
@@ -1499,45 +1499,50 @@ with tab_test_specific:
 # TAB 4: TEST COMBINATION & INSTRUMENT SELECTION
 # ---------------------------------------------------------
 with tab_workflows:
-    wf_col1, wf_col2 = st.columns([1.15, 1.05], gap="large")
-
-    with wf_col1:
-        st.subheader("🧪 Top Test & Instrument Combinations")
-        top_combos = test_combo_freq.head(12).iloc[::-1]
-        fig_combos = px.bar(
-            top_combos,
-            x="Frequency",
-            y="Test Combination",
-            color="Instrument Combination",
-            orientation="h",
-            text="Frequency",
-            labels={"Frequency": "Sample Count", "Test Combination": ""},
-            height=450,
-            template="plotly_white",
+    # 1. Instant At-a-Glance Workload Summary Ribbon (Zero Scrolling)
+    if not inst_combo_freq.empty:
+        top_by_samples = inst_combo_freq.sort_values(
+            "Sample Count", ascending=False
+        ).iloc[0]
+        top_by_tests = inst_combo_freq.sort_values(
+            "Total Test Runs", ascending=False
+        ).iloc[0]
+        top_test_combo_row = (
+            test_combo_freq.iloc[0] if not test_combo_freq.empty else None
         )
-        fig_combos.update_layout(
-            barmode="stack",
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1,
-                title="",
-            ),
-            margin=dict(l=10, r=10, t=40, b=10),
-        )
-        st.plotly_chart(fig_combos, use_container_width=True)
-        with st.expander("View Test & Instrument Data Table", expanded=True):
-            st.dataframe(
-                test_combo_freq,
-                use_container_width=True,
-                hide_index=True,
-                height=260,
-            )
 
-    with wf_col2:
-        st.subheader("⚙️ Overall Instrument Usage & Tests Performed")
+        w_kpi1, w_kpi2, w_kpi3, w_kpi4 = st.columns(4)
+        w_kpi1.metric(
+            "🏆 Highest Sample Workload",
+            top_by_samples["Instrument Combination"],
+            f"{top_by_samples['Sample Count']:,} samples ({top_by_samples['Total Test Runs']:,} tests)",
+        )
+        w_kpi2.metric(
+            "⚡ Highest Test Run Workload",
+            top_by_tests["Instrument Combination"],
+            f"{top_by_tests['Total Test Runs']:,} test runs ({top_by_tests['Distinct Assays']} assays)",
+        )
+        w_kpi3.metric(
+            "🧪 Most Common Test Combo",
+            top_test_combo_row["Test Combination"]
+            if top_test_combo_row is not None
+            else "N/A",
+            f"{top_test_combo_row['Frequency']:,} samples ({top_test_combo_row['Instrument Combination']})"
+            if top_test_combo_row is not None
+            else "",
+        )
+        w_kpi4.metric(
+            "⚙️ Active Instrument Paths",
+            f"{len(inst_combo_freq):,}",
+            f"{total_tests:,} total runs across {len(sample_level_df):,} tubes",
+        )
+        st.markdown("---")
+
+    # 2. Side-by-Side Instrument Usage Chart + Live Instrument Test Breakdown
+    st.subheader(f"⚙️ Instrument Workload & Tests Behind Each Instrument ({selected_date})")
+    inst_left, inst_right = st.columns([1.15, 1], gap="large")
+
+    with inst_left:
         top_inst = inst_combo_freq.head(12).iloc[::-1]
         max_inst_cnt = (
             int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
@@ -1547,12 +1552,15 @@ with tab_workflows:
             x="Sample Count",
             y="Instrument Combination",
             orientation="h",
-            text="Sample Count",
+            text=top_inst.apply(
+                lambda r: f"{r['Sample Count']:,} samples | {r['Total Test Runs']:,} tests",
+                axis=1,
+            ),
             color="Sample Count",
             color_continuous_scale="Teal",
-            custom_data=["Total Test Runs", "Top_Tests_Hover"],
+            custom_data=["Total Test Runs", "Distinct Assays", "Top_Tests_Hover"],
             labels={"Instrument Combination": ""},
-            height=450,
+            height=380,
             template="plotly_white",
         )
         fig_inst.update_traces(
@@ -1560,48 +1568,35 @@ with tab_workflows:
             cliponaxis=False,
             hovertemplate=(
                 "<b>Instrument(s):</b> %{y}<br>"
-                "<b>Sample Count:</b> %{x:,}<br>"
-                "<b>Total Test Runs:</b> %{customdata[0]:,}<br>"
-                "<b>Top Tests:</b> %{customdata[1]}<extra></extra>"
+                "<b>Samples:</b> %{x:,}<br>"
+                "<b>Total Test Runs:</b> %{customdata[0]:,} (%{customdata[1]} assays)<br>"
+                "<b>Top Tests:</b> %{customdata[2]}<extra></extra>"
             ),
         )
-        fig_inst.update_xaxes(range=[0, max(max_inst_cnt * 1.15, 2)])
+        fig_inst.update_xaxes(range=[0, max(max_inst_cnt * 1.38, 2)])
         fig_inst.update_layout(
-            coloraxis_showscale=False, margin=dict(l=10, r=20, t=40, b=10)
+            title="Samples & Test Runs by Instrument",
+            coloraxis_showscale=False,
+            margin=dict(l=10, r=20, t=40, b=10),
         )
         st.plotly_chart(fig_inst, use_container_width=True)
 
-        with st.expander(
-            "View Instrument Usage & Tests Data Table", expanded=True
-        ):
-            st.dataframe(
-                inst_combo_freq[
-                    [
-                        "Instrument Combination",
-                        "Sample Count",
-                        "Total Test Runs",
-                        "Tests Performed (Count)",
-                    ]
-                ],
-                use_container_width=True,
-                hide_index=True,
-                height=240,
-                column_config={
-                    "Tests Performed (Count)": st.column_config.TextColumn(
-                        "Tests Performed (Count)",
-                        width="large",
-                    ),
-                },
-            )
-
-        # Interactive Drill-Down: Inspect all tests behind a selected instrument
+    with inst_right:
         if not inst_combo_freq.empty:
-            st.markdown("#### 🔍 Inspect Tests Behind an Instrument")
             selected_inst_combo = st.selectbox(
-                "Select Instrument / Combination:",
+                "🔍 Select Instrument to View Exact Tests Performed:",
                 options=inst_combo_freq["Instrument Combination"].tolist(),
+                index=0,
                 key="inst_drilldown_select",
             )
+            sel_inst_row = inst_combo_freq[
+                inst_combo_freq["Instrument Combination"] == selected_inst_combo
+            ].iloc[0]
+            st.caption(
+                f"**{selected_inst_combo}** processed **{sel_inst_row['Sample Count']:,} samples** "
+                f"and **{sel_inst_row['Total Test Runs']:,} total test runs** across **{sel_inst_row['Distinct Assays']} distinct assays**:"
+            )
+
             inst_specific_tests = (
                 inst_test_breakdown[
                     inst_test_breakdown["Instruments_Used"]
@@ -1625,16 +1620,93 @@ with tab_workflows:
                 inst_specific_tests[["Test Name", "Test Runs", "Share (%)"]],
                 use_container_width=True,
                 hide_index=True,
-                height=220,
+                height=315,
                 column_config={
+                    "Test Runs": st.column_config.NumberColumn(
+                        "Test Runs", format="%d"
+                    ),
                     "Share (%)": st.column_config.ProgressColumn(
-                        "Share of Instrument Runs (%)",
+                        "Share of Instrument (%)",
                         format="%.1f%%",
                         min_value=0,
                         max_value=100,
-                    )
+                    ),
                 },
             )
+
+    # Full-width readable table for all instruments & their tests
+    with st.expander(
+        "📋 View Complete Instrument Summary Table (Samples, Test Runs & All Assays)",
+        expanded=True,
+    ):
+        st.dataframe(
+            inst_combo_freq[
+                [
+                    "Instrument Combination",
+                    "Sample Count",
+                    "Total Test Runs",
+                    "Distinct Assays",
+                    "Tests Performed (Count)",
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Sample Count": st.column_config.NumberColumn(
+                    "Samples", format="%d"
+                ),
+                "Total Test Runs": st.column_config.NumberColumn(
+                    "Total Test Runs", format="%d"
+                ),
+                "Distinct Assays": st.column_config.NumberColumn(
+                    "Assays", format="%d"
+                ),
+                "Tests Performed (Count)": st.column_config.TextColumn(
+                    "Tests Performed (Count)",
+                    width="large",
+                ),
+            },
+        )
+
+    # 3. Top Test & Instrument Combinations Section
+    st.markdown("---")
+    st.subheader("🧪 Top Test Combinations & Instrument Routing")
+    combo_c1, combo_c2 = st.columns([1.2, 1], gap="large")
+    with combo_c1:
+        top_combos = test_combo_freq.head(12).iloc[::-1]
+        fig_combos = px.bar(
+            top_combos,
+            x="Frequency",
+            y="Test Combination",
+            color="Instrument Combination",
+            orientation="h",
+            text="Frequency",
+            labels={"Frequency": "Sample Count", "Test Combination": ""},
+            height=400,
+            template="plotly_white",
+        )
+        fig_combos.update_layout(
+            barmode="stack",
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                title="",
+            ),
+            margin=dict(l=10, r=10, t=40, b=10),
+        )
+        st.plotly_chart(fig_combos, use_container_width=True)
+
+    with combo_c2:
+        st.markdown("#### Test Combination Breakdown Table")
+        st.dataframe(
+            test_combo_freq,
+            use_container_width=True,
+            hide_index=True,
+            height=400,
+        )
 
 # ---------------------------------------------------------
 # TAB 5: HOURLY ARRIVAL PATTERN
