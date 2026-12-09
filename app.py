@@ -268,16 +268,21 @@ sorted_dates = daily_stats.index.tolist()
 def format_date_label(d):
     t_cnt = daily_stats.loc[d, "Test_Count"]
     s_cnt = daily_stats.loc[d, "Sample_Count"]
-    tags = []
-    if d == peak_test_date and d == peak_sample_date:
-        tags.append("⭐ Peak Both")
+    is_peak_test = d == peak_test_date
+    is_peak_sample = d == peak_sample_date
+
+    star_prefix = "⭐ " if (is_peak_test or is_peak_sample) else ""
+
+    if is_peak_test and is_peak_sample:
+        tag_str = " [Peak Tests & Samples]"
+    elif is_peak_test:
+        tag_str = " [Peak Tests]"
+    elif is_peak_sample:
+        tag_str = " [Peak Samples]"
     else:
-        if d == peak_test_date:
-            tags.append("🧪 Peak Tests")
-        if d == peak_sample_date:
-            tags.append("🧫 Peak Samples")
-    tag_str = f" [{' | '.join(tags)}]" if tags else ""
-    return f"{d} ({t_cnt:,} tests | {s_cnt:,} tubes){tag_str}"
+        tag_str = ""
+
+    return f"{star_prefix}{d} ({t_cnt:,} tests | {s_cnt:,} tubes){tag_str}"
 
 
 with st.sidebar:
@@ -501,9 +506,9 @@ daily_overview_display["Peak Status"] = daily_overview_display[
     lambda d: "⭐ Peak Tests & Samples"
     if (d == peak_test_date and d == peak_sample_date)
     else (
-        "🧪 Peak Tests"
+        "⭐ Peak Tests"
         if d == peak_test_date
-        else ("🧫 Peak Samples" if d == peak_sample_date else "")
+        else ("⭐ Peak Samples" if d == peak_sample_date else "")
     )
 )
 daily_overview_display.columns = [
@@ -627,6 +632,7 @@ with tab_overview:
     with col2:
         st.subheader("⏱️ Top Tests by Volume, Assay Type & Avg TAT")
         top_tat = df_per_test_tat.head(15).iloc[::-1]
+        max_tat_cnt = int(top_tat["Total Count"].max()) if not top_tat.empty else 1
         fig_tat = px.bar(
             top_tat,
             x="Total Count",
@@ -649,7 +655,8 @@ with tab_overview:
             height=480,
             template="plotly_white",
         )
-        fig_tat.update_traces(textposition="outside")
+        fig_tat.update_traces(textposition="outside", cliponaxis=False)
+        fig_tat.update_xaxes(range=[0, max(max_tat_cnt * 1.22, 2)])
         fig_tat.update_layout(
             legend=dict(
                 orientation="h",
@@ -659,7 +666,7 @@ with tab_overview:
                 x=1,
                 title="",
             ),
-            margin=dict(l=10, r=55, t=40, b=10),
+            margin=dict(l=10, r=20, t=40, b=10),
         )
         st.plotly_chart(fig_tat, use_container_width=True)
         with st.expander("View All Test Volumes & TAT Table", expanded=True):
@@ -771,6 +778,7 @@ with tab_reruns:
             .iloc[::-1]
         )
         if not top_reruns_chart.empty:
+            max_rerun_pct_chart = float(top_reruns_chart["Rerun Rate (%)"].max())
             fig_rerun = px.bar(
                 top_reruns_chart,
                 x="Rerun Rate (%)",
@@ -789,7 +797,8 @@ with tab_reruns:
                 height=460,
                 template="plotly_white",
             )
-            fig_rerun.update_traces(textposition="outside")
+            fig_rerun.update_traces(textposition="outside", cliponaxis=False)
+            fig_rerun.update_xaxes(range=[0, max(max_rerun_pct_chart * 1.25, 2)])
             fig_rerun.update_layout(
                 legend=dict(
                     orientation="h",
@@ -799,7 +808,7 @@ with tab_reruns:
                     x=1,
                     title="",
                 ),
-                margin=dict(l=10, r=65, t=40, b=10),
+                margin=dict(l=10, r=20, t=40, b=10),
             )
             st.plotly_chart(fig_rerun, use_container_width=True)
         else:
@@ -940,6 +949,10 @@ with tab_test_specific:
                     .reindex(range(24), fill_value=0)
                 )
                 hr_labels = [format_hour_ampm(h) for h in range(24)]
+                max_hr_val = (
+                    int(hr_test_counts.max()) if not hr_test_counts.empty else 1
+                )
+
                 fig_test_hr = px.bar(
                     x=hr_labels,
                     y=hr_test_counts.values,
@@ -950,11 +963,19 @@ with tab_test_specific:
                     },
                     title=f"Hourly First Scan Distribution — {selected_test}",
                     color_discrete_sequence=["#0284c7"],
-                    height=350,
+                    height=370,
                     template="plotly_white",
                 )
-                fig_test_hr.update_traces(textposition="outside")
-                fig_test_hr.update_layout(margin=dict(l=10, r=10, t=40, b=10))
+                fig_test_hr.update_traces(
+                    textposition="outside",
+                    cliponaxis=False,
+                )
+                fig_test_hr.update_yaxes(
+                    range=[0, max(max_hr_val * 1.18, 2)],
+                )
+                fig_test_hr.update_layout(
+                    margin=dict(l=10, r=10, t=50, b=10),
+                )
                 st.plotly_chart(fig_test_hr, use_container_width=True)
 
             with chart_c2:
@@ -990,14 +1011,14 @@ with tab_test_specific:
                         "TAT_Scan_to_Result": "TAT (Min)",
                     },
                     title=f"Exact First Scan Timeline by Instrument — {selected_test}",
-                    height=350,
+                    height=370,
                     template="plotly_white",
                 )
                 fig_test_scatter.update_traces(
                     marker=dict(size=9, opacity=0.75)
                 )
                 fig_test_scatter.update_layout(
-                    showlegend=False, margin=dict(l=10, r=10, t=40, b=10)
+                    showlegend=False, margin=dict(l=10, r=10, t=50, b=10)
                 )
                 st.plotly_chart(fig_test_scatter, use_container_width=True)
 
@@ -1084,6 +1105,7 @@ with tab_workflows:
     with wf_col2:
         st.subheader("⚙️ Overall Instrument Usage")
         top_inst = inst_combo_freq.head(12).iloc[::-1]
+        max_inst_cnt = int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
         fig_inst = px.bar(
             top_inst,
             x="Sample Count",
@@ -1096,8 +1118,10 @@ with tab_workflows:
             height=450,
             template="plotly_white",
         )
+        fig_inst.update_traces(textposition="outside", cliponaxis=False)
+        fig_inst.update_xaxes(range=[0, max(max_inst_cnt * 1.15, 2)])
         fig_inst.update_layout(
-            coloraxis_showscale=False, margin=dict(l=10, r=10, t=40, b=10)
+            coloraxis_showscale=False, margin=dict(l=10, r=20, t=40, b=10)
         )
         st.plotly_chart(fig_inst, use_container_width=True)
         with st.expander("View Instrument Usage Data Table", expanded=True):
