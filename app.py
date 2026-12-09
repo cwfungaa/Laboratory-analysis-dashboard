@@ -952,17 +952,19 @@ with tab_test_specific:
                     .value_counts()
                     .reindex(range(24), fill_value=0)
                 )
-                hr_labels = [format_hour_window_24h(h) for h in range(24)]
+                hr_short_labels = [f"{h:02d}:00" for h in range(24)]
+                hr_full_windows = [format_hour_window_24h(h) for h in range(24)]
                 max_hr_val = (
                     int(hr_test_counts.max()) if not hr_test_counts.empty else 1
                 )
 
                 fig_test_hr = px.bar(
-                    x=hr_labels,
+                    x=hr_short_labels,
                     y=hr_test_counts.values,
                     text=hr_test_counts.values,
+                    custom_data=[hr_full_windows],
                     labels={
-                        "x": "Time-of-Day Window (24h Clock)",
+                        "x": "Time of Day (24h Clock)",
                         "y": "Number of Tests",
                     },
                     title=f"Hourly First Scan Distribution — {selected_test}",
@@ -973,6 +975,12 @@ with tab_test_specific:
                 fig_test_hr.update_traces(
                     textposition="outside",
                     cliponaxis=False,
+                    hovertemplate="<b>Time Window:</b> %{customdata[0]}<br><b>Tests:</b> %{y:,}<extra></extra>",
+                )
+                fig_test_hr.update_xaxes(
+                    tickmode="array",
+                    tickvals=[f"{h:02d}:00" for h in range(0, 24, 2)],
+                    tickangle=0,
                 )
                 fig_test_hr.update_yaxes(
                     range=[0, max(max_hr_val * 1.18, 2)],
@@ -1162,7 +1170,9 @@ with tab_hourly:
         .value_counts()
         .reindex(range(24), fill_value=0)
     )
-    hours_labels = [format_hour_window_24h(h) for h in range(24)]
+    hours_labels = [f"{h:02d}:00" for h in range(24)]
+    tick_2h = [f"{h:02d}:00" for h in range(0, 24, 2)]
+    hours_windows_table = [format_hour_window_24h(h) for h in range(24)]
 
     fig_hourly = make_subplots(specs=[[{"secondary_y": True}]])
 
@@ -1210,7 +1220,10 @@ with tab_hourly:
         height=430,
     )
     fig_hourly.update_xaxes(
-        title_text="Time-of-Day Window (24h Clock: 00:00–23:59)"
+        title_text="Time of Day (24h Clock)",
+        tickmode="array",
+        tickvals=tick_2h,
+        tickangle=0,
     )
     fig_hourly.update_yaxes(
         title_text="Number of Tubes",
@@ -1277,7 +1290,10 @@ with tab_hourly:
         height=430,
     )
     fig_hourly_mat.update_xaxes(
-        title_text="Time-of-Day Window (24h Clock: 00:00–23:59)"
+        title_text="Time of Day (24h Clock)",
+        tickmode="array",
+        tickvals=tick_2h,
+        tickangle=0,
     )
     fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
 
@@ -1285,7 +1301,7 @@ with tab_hourly:
 
     with st.expander("📋 View Hourly Sample Type Arrival Table"):
         mat_table_display = hr_mat_pivot[sample_types_list].copy()
-        mat_table_display.index = hours_labels
+        mat_table_display.index = hours_windows_table
         mat_table_display.index.name = "Time-of-Day Window (24h)"
         mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
         st.dataframe(
