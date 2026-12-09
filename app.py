@@ -1136,10 +1136,14 @@ with tab_workflows:
 # TAB 5: HOURLY ARRIVAL PATTERN
 # ---------------------------------------------------------
 with tab_hourly:
-    st.subheader(f"📈 Hourly Arrival Pattern ({selected_date})")
+    st.subheader(
+        f"📈 Hourly Arrival Pattern — Tubes vs. CC & IM Tests ({selected_date})"
+    )
     df["Arrival_Hour"] = df["FirstScanDateTime"].dt.hour
+    unique_tubes_df = df.drop_duplicates(subset=["Unique_Tube_ID"]).copy()
+
     hr_tubes = (
-        df.drop_duplicates(subset=["Unique_Tube_ID"])["Arrival_Hour"]
+        unique_tubes_df["Arrival_Hour"]
         .value_counts()
         .reindex(range(24), fill_value=0)
     )
@@ -1198,7 +1202,7 @@ with tab_hourly:
             orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
         ),
         margin=dict(l=10, r=10, t=30, b=10),
-        height=450,
+        height=430,
     )
     fig_hourly.update_xaxes(title_text="Hour of Day (12:00 a.m. - 11:00 p.m.)")
     fig_hourly.update_yaxes(
@@ -1213,6 +1217,75 @@ with tab_hourly:
     )
 
     st.plotly_chart(fig_hourly, use_container_width=True)
+
+    # --- SECOND GRAPH: HOURLY ARRIVAL BY SAMPLE TYPE ---
+    st.markdown("---")
+    st.subheader(f"🩸 Hourly Arrival Pattern by Sample Type ({selected_date})")
+
+    unique_tubes_df["Sample_Type_Clean"] = (
+        unique_tubes_df[COL_MATERIAL].fillna("Unknown").astype(str)
+    )
+    sample_types_list = (
+        unique_tubes_df["Sample_Type_Clean"].value_counts().index.tolist()
+    )
+
+    hr_mat_pivot = (
+        unique_tubes_df.groupby(["Arrival_Hour", "Sample_Type_Clean"])
+        .size()
+        .unstack(fill_value=0)
+        .reindex(range(24), fill_value=0)
+    )
+
+    fig_hourly_mat = go.Figure()
+    palette = px.colors.qualitative.Set2 + px.colors.qualitative.Bold
+
+    for idx, mat_name in enumerate(sample_types_list):
+        if mat_name in hr_mat_pivot.columns:
+            fig_hourly_mat.add_trace(
+                go.Scatter(
+                    x=hours_labels,
+                    y=hr_mat_pivot[mat_name].values,
+                    name=mat_name,
+                    mode="lines+markers",
+                    line=dict(
+                        color=palette[idx % len(palette)],
+                        width=2.5,
+                    ),
+                    marker=dict(size=7),
+                )
+            )
+
+    fig_hourly_mat.update_layout(
+        hovermode="x unified",
+        template="plotly_white",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1,
+            title="",
+        ),
+        margin=dict(l=10, r=10, t=35, b=10),
+        height=430,
+    )
+    fig_hourly_mat.update_xaxes(
+        title_text="Hour of Day (12:00 a.m. - 11:00 p.m.)"
+    )
+    fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
+
+    st.plotly_chart(fig_hourly_mat, use_container_width=True)
+
+    with st.expander("📋 View Hourly Sample Type Arrival Table"):
+        mat_table_display = hr_mat_pivot[sample_types_list].copy()
+        mat_table_display.index = hours_labels
+        mat_table_display.index.name = "Hour of Day"
+        mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
+        st.dataframe(
+            mat_table_display.reset_index(),
+            use_container_width=True,
+            hide_index=True,
+        )
 
 # =========================================================
 # SIDEBAR EXCEL EXPORT GENERATOR
