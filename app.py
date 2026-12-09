@@ -35,43 +35,53 @@ st.markdown(
         font-weight: 600 !important;
     }
 
-    /* Enlarged Button-Style Tab Bar */
+    /* Clean Borderless Underline Tab Bar (No Rectangles) */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 12px;
-        background-color: rgba(148, 163, 184, 0.12);
-        padding: 10px 12px;
-        border-radius: 12px;
-        border: 1px solid rgba(148, 163, 184, 0.3);
+        gap: 28px;
+        background-color: transparent !important;
+        padding: 0 4px;
+        border: none !important;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.25) !important;
+        border-radius: 0 !important;
         flex-wrap: wrap;
     }
     .stTabs [data-baseweb="tab"] {
-        height: 52px;
-        padding: 12px 24px;
-        background-color: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        border-radius: 8px;
+        height: 48px;
+        padding: 8px 4px 12px 4px;
+        background-color: transparent !important;
+        border: none !important;
+        border-bottom: 3px solid transparent !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
         transition: all 0.2s ease;
     }
     .stTabs [data-baseweb="tab"] p {
         font-size: 1.05rem !important;
-        font-weight: 700 !important;
+        font-weight: 600 !important;
+        color: #94a3b8 !important;
         margin: 0 !important;
     }
     .stTabs [data-baseweb="tab"]:hover {
-        background-color: rgba(2, 132, 199, 0.18);
-        border-color: #0284c7;
-        transform: translateY(-1px);
+        background-color: transparent !important;
+        border-bottom: 3px solid rgba(56, 189, 248, 0.45) !important;
+    }
+    .stTabs [data-baseweb="tab"]:hover p {
+        color: #f8fafc !important;
     }
     .stTabs [aria-selected="true"] {
-        background-color: #0284c7 !important;
-        border-color: #0284c7 !important;
-        box-shadow: 0 4px 10px rgba(2, 132, 199, 0.3) !important;
+        background-color: transparent !important;
+        border: none !important;
+        border-bottom: 3px solid #38bdf8 !important;
+        box-shadow: none !important;
     }
     .stTabs [aria-selected="true"] p {
-        color: #ffffff !important;
+        color: #38bdf8 !important;
+        font-weight: 700 !important;
     }
-    .stTabs [data-baseweb="tab-highlight"] {
-        display: none;
+    /* Hide Streamlit's default red indicator */
+    .stTabs [data-baseweb="tab-highlight"],
+    .stTabs [data-baseweb="tab-border"] {
+        display: none !important;
     }
     </style>
 """,
