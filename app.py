@@ -1,5 +1,7 @@
 import io
 import re
+from google import genai
+from google.genai import types
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -206,6 +208,89 @@ def load_and_parse_data(file_bytes, file_name):
     return df_raw
 
 
+@st.cache_data(show_spinner=False)
+def build_ai_dataset_context(df_all):
+    """Build a compact, privacy-safe aggregate summary across all dates for Gemini comparisons."""
+    valid = df_all.dropna(subset=["Arrival_Date"]).copy()
+    valid["TAT_Min"] = (
+        valid["ResultDateTime"] - valid["FirstScanDateTime"]
+    ).dt.total_seconds() / 60
+    valid["Arrival_Hour"] = valid["FirstScanDateTime"].dt.hour
+
+    # 1. Daily summary across all dates
+    daily_list = []
+    for d, grp in valid.groupby("Arrival_Date"):
+        uniq_ev = grp.groupby(["Unique_Tube_ID", COL_TEST_NAME])[
+            COL_RESULT_NUM
+        ].max()
+        reruns = int((uniq_ev > 1).sum())
+        tot_ev = int(len(uniq_ev))
+        cc_n = int((grp["Assay_Category"] == "Clinical Chemistry (CC)").sum())
+        im_n = int((grp["Assay_Category"] == "Immunoassay (IM)").sum())
+        daily_list.append({
+            "Date": str(d),
+            "Total_Test_Rows": int(len(grp)),
+            "Unique_Tubes": int(grp["Unique_Tube_ID"].nunique()),
+            "CC_Tests": cc_n,
+            "IM_Tests": im_n,
+            "Rerun_Pairs": reruns,
+            "Rerun_Rate_%": round(reruns / tot_ev * 100, 2) if tot_ev else 0.0,
+            "Avg_TAT_Min": round(float(grp["TAT_Min"].mean()), 2)
+            if grp["TAT_Min"].notna().any()
+            else None,
+        })
+    daily_summary_csv = pd.DataFrame(daily_list).to_csv(index=False)
+
+    # 2. Per-date + per-test metrics (volume, TAT, rerun rate)
+    ev_all = (
+        valid.groupby(
+            ["Arrival_Date", COL_TEST_NAME, "Assay_Category", "Unique_Tube_ID"],
+            as_index=False,
+        )
+        .agg(
+            Max_Run=(COL_RESULT_NUM, "max"),
+            Avg_TAT=("TAT_Min", "mean"),
+        )
+    )
+    ev_all["Is_Rerun"] = ev_all["Max_Run"] > 1
+    per_date_test = (
+        ev_all.groupby(
+            ["Arrival_Date", COL_TEST_NAME, "Assay_Category"], as_index=False
+        )
+        .agg(
+            Unique_Samples=("Unique_Tube_ID", "count"),
+            Rerun_Samples=("Is_Rerun", "sum"),
+            Avg_TAT_Min=("Avg_TAT", "mean"),
+        )
+        .round(2)
+    )
+    per_date_test["Rerun_Rate_%"] = (
+        per_date_test["Rerun_Samples"] / per_date_test["Unique_Samples"] * 100
+    ).round(2)
+    per_date_test_csv = per_date_test.to_csv(index=False)
+
+    # 3. Per-date instrument & sample material breakdown
+    inst_by_date = (
+        valid.groupby(["Arrival_Date", COL_INSTRUMENT])["Unique_Tube_ID"]
+        .nunique()
+        .reset_index(name="Unique_Tubes")
+        .to_csv(index=False)
+    )
+    mat_by_date = (
+        valid.groupby(["Arrival_Date", COL_MATERIAL])["Unique_Tube_ID"]
+        .nunique()
+        .reset_index(name="Unique_Tubes")
+        .to_csv(index=False)
+    )
+
+    return (
+        f"=== DATASET DAILY OVERVIEW ===\n{daily_summary_csv}\n"
+        f"=== PER-DATE & PER-TEST METRICS (VOLUME, RERUN RATE, TAT) ===\n{per_date_test_csv}\n"
+        f"=== INSTRUMENT USAGE BY DATE (UNIQUE TUBES) ===\n{inst_by_date}\n"
+        f"=== SAMPLE MATERIAL BY DATE (UNIQUE TUBES) ===\n{mat_by_date}"
+    )
+
+
 # =========================================================
 # SIDEBAR CONTROLS
 # =========================================================
@@ -227,7 +312,7 @@ with st.sidebar:
 if uploaded_file is None:
     st.title("🔬 Laboratory Data Analyzer Dashboard")
     st.markdown(
-        "Upload your raw lab automation export in the left sidebar to inspect daily volumes, **test rerun rates**, CC/IM assay ratios, TAT performance, and instrument workloads."
+        "Upload your raw lab automation export in the left sidebar to inspect daily volumes, **test rerun rates**, CC/IM assay ratios, TAT performance, instrument workloads, and **AI comparisons**."
     )
     st.info(
         "👈 **Get Started:** Drag and drop your `.xlsx`, `.csv`, or `.txt` file into the sidebar uploader."
@@ -573,12 +658,20 @@ st.markdown("<br>", unsafe_allow_html=True)
 # =========================================================
 # TABBED WORKSPACE
 # =========================================================
-tab_overview, tab_reruns, tab_test_specific, tab_workflows, tab_hourly = st.tabs([
+(
+    tab_overview,
+    tab_reruns,
+    tab_test_specific,
+    tab_workflows,
+    tab_hourly,
+    tab_chatbot,
+) = st.tabs([
     "🧬 Assay & Volume Overview",
     "🔄 Rerun Rate Analysis",
     "🧪 Test Specific Analysis",
     "⚙️ Test combination & Instrument selection",
     "📈 Hourly Arrival Pattern",
+    "💬 AI Comparison Assistant",
 ])
 
 # ---------------------------------------------------------
@@ -1319,6 +1412,135 @@ with tab_hourly:
             use_container_width=True,
             hide_index=True,
         )
+
+# ---------------------------------------------------------
+# TAB 6: AI COMPARISON ASSISTANT (GEMINI)
+# ---------------------------------------------------------
+with tab_chatbot:
+    st.subheader("💬 AI Lab Data Comparison Assistant")
+    st.caption(
+        f"Ask questions to compare dates, tests, rerun rates, TAT durations, instruments, or sample types across your uploaded dataset. Currently viewing **{selected_date}**."
+    )
+
+    api_key = st.secrets.get("GEMINI_API_KEY")
+    if not api_key:
+        st.warning(
+            "⚠️ `GEMINI_API_KEY` not found in Streamlit Secrets. Add `GEMINI_API_KEY = \"your-key\"` in your app's **Settings → Secrets** to enable the AI Assistant."
+        )
+    else:
+        if "lab_chat_history" not in st.session_state:
+            st.session_state["lab_chat_history"] = [
+                {
+                    "role": "assistant",
+                    "content": (
+                        f"Hello! I have analyzed your full lab dataset ({len(sorted_dates)} dates, "
+                        f"Peak Test Day: **{peak_test_date}**, Peak Sample Day: **{peak_sample_date}**). "
+                        f"Ask me to compare any tests, dates, rerun rates, TATs, or instruments!"
+                    ),
+                }
+            ]
+
+        # Quick Suggested Comparison Prompts
+        st.markdown("**⚡ Quick Comparison Prompts:**")
+        q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
+        quick_prompt = None
+        if q_col1.button(
+            "📊 Compare Peak Test vs. Peak Sample Day",
+            use_container_width=True,
+        ):
+            quick_prompt = f"Create a side-by-side comparison table comparing Peak Test Day ({peak_test_date}) and Peak Sample Day ({peak_sample_date}) across total tests, unique tubes, CC/IM split, rerun rate, and average TAT."
+        if q_col2.button(
+            f"🔄 Top 5 Rerun Tests on {selected_date}",
+            use_container_width=True,
+        ):
+            quick_prompt = f"On {selected_date}, list and compare the top 5 tests with the highest rerun rates (showing unique samples, rerun count, rerun rate %, and average TAT)."
+        if q_col3.button(
+            f"⏱️ Slowest vs. Fastest Tests ({selected_date})",
+            use_container_width=True,
+        ):
+            quick_prompt = f"Compare the 5 tests with the longest average TAT vs. the 5 tests with the shortest average TAT on {selected_date} (with at least 10 samples)."
+        if q_col4.button("🗑️ Clear Chat", use_container_width=True):
+            st.session_state["lab_chat_history"] = []
+            st.rerun()
+
+        st.markdown("---")
+
+        # Render Chat History
+        chat_container = st.container(height=420)
+        with chat_container:
+            for msg in st.session_state["lab_chat_history"]:
+                with st.chat_message(msg["role"]):
+                    st.markdown(msg["content"])
+
+        # User Question Input Form
+        with st.form("ai_chat_form", clear_on_submit=True):
+            inp_col, btn_col = st.columns([5, 1])
+            user_question = inp_col.text_input(
+                "Ask a comparison question...",
+                placeholder=f"e.g., Compare rerun rate and TAT between GLU and TSH on {selected_date}",
+                label_visibility="collapsed",
+            )
+            send_clicked = btn_col.form_submit_button(
+                "Ask AI ✨", use_container_width=True, type="primary"
+            )
+
+        active_prompt = quick_prompt or (
+            user_question.strip() if send_clicked and user_question.strip() else None
+        )
+
+        if active_prompt:
+            st.session_state["lab_chat_history"].append({
+                "role": "user",
+                "content": active_prompt,
+            })
+
+            with chat_container:
+                with st.chat_message("user"):
+                    st.markdown(active_prompt)
+
+                with st.chat_message("assistant"):
+                    with st.spinner("Analyzing lab metrics and building comparison..."):
+                        try:
+                            dataset_context = build_ai_dataset_context(df_raw)
+                            system_instruction = (
+                                "You are an expert Clinical Laboratory Automation Data Analyst. "
+                                "Answer questions accurately using ONLY the provided dataset statistics. "
+                                "When comparing tests, dates, instruments, or sample types, present clear Markdown tables "
+                                "with exact numbers, percentages, and differences/deltas. "
+                                "Use 24-hour clock format for times and 'min' for TAT durations. "
+                                f"Currently selected dashboard date: {selected_date}. "
+                                f"Peak Test Day: {peak_test_date}. Peak Sample Day: {peak_sample_date}.\n\n"
+                                f"{dataset_context}"
+                            )
+
+                            client = genai.Client(api_key=api_key)
+                            # Pass recent conversation turns for follow-up context
+                            recent_turns = "\n".join([
+                                f"{m['role'].upper()}: {m['content']}"
+                                for m in st.session_state["lab_chat_history"][-6:]
+                            ])
+
+                            response = client.models.generate_content(
+                                model="gemini-2.5-flash",
+                                contents=recent_turns,
+                                config=types.GenerateContentConfig(
+                                    system_instruction=system_instruction,
+                                    temperature=0.2,
+                                ),
+                            )
+                            answer_text = (
+                                response.text
+                                or "I could not generate a response for that query."
+                            )
+                        except Exception as e:
+                            answer_text = f"⚠️ Error querying Gemini API: `{e}`"
+
+                        st.markdown(answer_text)
+                        st.session_state["lab_chat_history"].append({
+                            "role": "assistant",
+                            "content": answer_text,
+                        })
+            st.rerun()
 
 # =========================================================
 # SIDEBAR EXCEL EXPORT GENERATOR
