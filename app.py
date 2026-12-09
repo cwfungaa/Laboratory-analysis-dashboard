@@ -138,25 +138,18 @@ def combine_date_time(date_series, time_series):
     return pd.to_datetime(combined, errors="coerce")
 
 
-def format_time_ampm(dt_val):
-    """Format timestamp into 12-hour time with 'a.m.' / 'p.m.'."""
+def format_time_24h(dt_val, with_icon=False):
+    """Format timestamp into 24-hour clock time (HH:MM:SS), optionally prefixed with clock icon."""
     if pd.isna(dt_val):
         return "N/A"
-    hour_12 = dt_val.strftime("%I").lstrip("0") or "12"
-    suffix = "a.m." if dt_val.hour < 12 else "p.m."
-    return f"{hour_12}:{dt_val.strftime('%M:%S')} {suffix}"
+    time_str = dt_val.strftime("%H:%M:%S")
+    return f"🕒 @ {time_str}" if with_icon else time_str
 
 
-def format_hour_ampm(hour_24):
-    """Format 0-23 hour integer into readable 'a.m.' / 'p.m.' window."""
-    if hour_24 == 0:
-        return "12:00 a.m."
-    elif hour_24 < 12:
-        return f"{hour_24}:00 a.m."
-    elif hour_24 == 12:
-        return "12:00 p.m."
-    else:
-        return f"{hour_24 - 12}:00 p.m."
+def format_hour_window_24h(hour_24, with_icon=False):
+    """Format 0-23 hour integer into unmistakable 24-hour time slot (e.g. '16:00–16:59')."""
+    window_str = f"{hour_24:02d}:00–{hour_24:02d}:59"
+    return f"🕒 {window_str}" if with_icon else window_str
 
 
 @st.cache_data(show_spinner=False)
@@ -562,7 +555,7 @@ k6.metric("Immunoassay (IM)", f"{im_count:,}", f"{im_pct:.1f}%")
 k7.metric("CC : IM Split", cc_to_im_split_str, f"Ratio: {cc_to_im_rel_str}")
 k8.metric(
     "Avg Scan-Result TAT",
-    f"{avg_overall_tat:.1f}m" if pd.notna(avg_overall_tat) else "N/A",
+    f"{avg_overall_tat:.1f} min" if pd.notna(avg_overall_tat) else "N/A",
 )
 
 st.markdown("<br>", unsafe_allow_html=True)
@@ -910,34 +903,45 @@ with tab_test_specific:
         )
 
         if not df_test.empty:
-            first_scan_earliest = format_time_ampm(
-                df_test["FirstScanDateTime"].min()
+            first_scan_earliest = format_time_24h(
+                df_test["FirstScanDateTime"].min(), with_icon=True
             )
-            first_scan_latest = format_time_ampm(
-                df_test["FirstScanDateTime"].max()
+            first_scan_latest = format_time_24h(
+                df_test["FirstScanDateTime"].max(), with_icon=True
             )
             df_test["Scan_Hour"] = df_test["FirstScanDateTime"].dt.hour
             hour_counts_series = df_test["Scan_Hour"].value_counts()
             peak_hour = int(hour_counts_series.idxmax())
             peak_hour_count = int(hour_counts_series.max())
-            peak_hour_label = format_hour_ampm(peak_hour)
+            peak_hour_label = format_hour_window_24h(
+                peak_hour, with_icon=True
+            )
             avg_test_tat = df_test["TAT_Scan_to_Result"].mean()
 
             with col_t_summary:
                 m1, m2, m3, m4, m5 = st.columns(5)
                 m1.metric("Test Volume", f"{len(df_test):,}")
-                m2.metric("Earliest First Scan", first_scan_earliest)
+                m2.metric(
+                    "Earliest First Scan (24h)",
+                    first_scan_earliest,
+                    "Time of day",
+                )
                 m3.metric(
-                    "Peak Hour of First Scan",
+                    "Peak First Scan Slot (24h)",
                     peak_hour_label,
                     f"{peak_hour_count:,} tests",
                 )
-                m4.metric("Latest First Scan", first_scan_latest)
+                m4.metric(
+                    "Latest First Scan (24h)",
+                    first_scan_latest,
+                    "Time of day",
+                )
                 m5.metric(
-                    "Avg Scan-Result TAT",
+                    "Avg Duration (TAT)",
                     f"{avg_test_tat:.1f} min"
                     if pd.notna(avg_test_tat)
                     else "N/A",
+                    "Elapsed time",
                 )
 
             chart_c1, chart_c2 = st.columns(2)
@@ -948,7 +952,7 @@ with tab_test_specific:
                     .value_counts()
                     .reindex(range(24), fill_value=0)
                 )
-                hr_labels = [format_hour_ampm(h) for h in range(24)]
+                hr_labels = [format_hour_window_24h(h) for h in range(24)]
                 max_hr_val = (
                     int(hr_test_counts.max()) if not hr_test_counts.empty else 1
                 )
@@ -958,7 +962,7 @@ with tab_test_specific:
                     y=hr_test_counts.values,
                     text=hr_test_counts.values,
                     labels={
-                        "x": "Hour of First Scan",
+                        "x": "Time-of-Day Window (24h Clock)",
                         "y": "Number of Tests",
                     },
                     title=f"Hourly First Scan Distribution — {selected_test}",
@@ -984,9 +988,9 @@ with tab_test_specific:
                 )
                 df_test["FirstScanTime_Str"] = df_test[
                     "FirstScanDateTime"
-                ].apply(format_time_ampm)
+                ].apply(format_time_24h)
                 df_test["ResultTime_Str"] = df_test["ResultDateTime"].apply(
-                    format_time_ampm
+                    format_time_24h
                 )
 
                 fig_test_scatter = px.scatter(
@@ -1004,16 +1008,17 @@ with tab_test_specific:
                         "Instrument_Label": False,
                     },
                     labels={
-                        "FirstScanDateTime": "First Scan Time",
+                        "FirstScanDateTime": "First Scan Time (24h Clock)",
                         "Instrument_Label": "Instrument",
-                        "FirstScanTime_Str": "First Scan Time",
-                        "ResultTime_Str": "Result Time",
-                        "TAT_Scan_to_Result": "TAT (Min)",
+                        "FirstScanTime_Str": "First Scan @ (24h)",
+                        "ResultTime_Str": "Result @ (24h)",
+                        "TAT_Scan_to_Result": "Duration / TAT (Min)",
                     },
                     title=f"Exact First Scan Timeline by Instrument — {selected_test}",
                     height=370,
                     template="plotly_white",
                 )
+                fig_test_scatter.update_xaxes(tickformat="%H:%M")
                 fig_test_scatter.update_traces(
                     marker=dict(size=9, opacity=0.75)
                 )
@@ -1035,16 +1040,16 @@ with tab_test_specific:
                     "FirstScanDate": df_test["FirstScanDateTime"].dt.strftime(
                         "%Y-%m-%d"
                     ),
-                    "FirstScanTime": df_test["FirstScanDateTime"].apply(
-                        format_time_ampm
+                    "FirstScanTime (24h)": df_test["FirstScanDateTime"].apply(
+                        format_time_24h
                     ),
-                    "ResultTime": df_test["ResultDateTime"].apply(
-                        format_time_ampm
+                    "ResultTime (24h)": df_test["ResultDateTime"].apply(
+                        format_time_24h
                     ),
-                    "ValidationTime": df_test["ValidationDateTime"].apply(
-                        format_time_ampm
-                    ),
-                    "Scan-to-Result TAT (Min)": df_test[
+                    "ValidationTime (24h)": df_test[
+                        "ValidationDateTime"
+                    ].apply(format_time_24h),
+                    "Duration: Scan-to-Result TAT (Min)": df_test[
                         "TAT_Scan_to_Result"
                     ].round(2),
                 })
@@ -1058,7 +1063,7 @@ with tab_test_specific:
     else:
         with col_t_summary:
             st.info(
-                "👈 Select a specific test from the dropdown on the left to inspect its earliest first scan, peak hour of first scan, latest first scan, hourly distribution, and sample-level timestamps."
+                "👈 Select a specific test from the dropdown on the left to inspect its earliest first scan, peak first scan slot, latest first scan (24h clock), hourly distribution, and sample-level timestamps."
             )
 
 # ---------------------------------------------------------
@@ -1125,215 +1130,4 @@ with tab_workflows:
         )
         st.plotly_chart(fig_inst, use_container_width=True)
         with st.expander("View Instrument Usage Data Table", expanded=True):
-            st.dataframe(
-                inst_combo_freq,
-                use_container_width=True,
-                hide_index=True,
-                height=260,
-            )
-
-# ---------------------------------------------------------
-# TAB 5: HOURLY ARRIVAL PATTERN
-# ---------------------------------------------------------
-with tab_hourly:
-    st.subheader(
-        f"📈 Hourly Arrival Pattern — Tubes vs. CC & IM Tests ({selected_date})"
-    )
-    df["Arrival_Hour"] = df["FirstScanDateTime"].dt.hour
-    unique_tubes_df = df.drop_duplicates(subset=["Unique_Tube_ID"]).copy()
-
-    hr_tubes = (
-        unique_tubes_df["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hr_cc = (
-        df[df["Assay_Category"] == "Clinical Chemistry (CC)"]["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hr_im = (
-        df[df["Assay_Category"] == "Immunoassay (IM)"]["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hours_labels = [format_hour_ampm(h) for h in range(24)]
-
-    fig_hourly = make_subplots(specs=[[{"secondary_y": True}]])
-
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_tubes.values,
-            name="Total Tubes",
-            mode="lines+markers",
-            line=dict(color="#0d9488", width=3),
-            marker=dict(size=8),
-        ),
-        secondary_y=False,
-    )
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_cc.values,
-            name="Clinical Chemistry (CC) Tests",
-            mode="lines+markers",
-            line=dict(color="#0284c7", width=2.5, dash="dash"),
-            marker=dict(size=7, symbol="square"),
-        ),
-        secondary_y=True,
-    )
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_im.values,
-            name="Immunoassay (IM) Tests",
-            mode="lines+markers",
-            line=dict(color="#f97316", width=2.5, dash="dot"),
-            marker=dict(size=7, symbol="diamond"),
-        ),
-        secondary_y=True,
-    )
-
-    fig_hourly.update_layout(
-        hovermode="x unified",
-        template="plotly_white",
-        legend=dict(
-            orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
-        ),
-        margin=dict(l=10, r=10, t=30, b=10),
-        height=430,
-    )
-    fig_hourly.update_xaxes(title_text="Hour of Day (12:00 a.m. - 11:00 p.m.)")
-    fig_hourly.update_yaxes(
-        title_text="Number of Tubes",
-        title_font=dict(color="#0d9488"),
-        secondary_y=False,
-    )
-    fig_hourly.update_yaxes(
-        title_text="Number of Tests (CC & IM)",
-        title_font=dict(color="#0284c7"),
-        secondary_y=True,
-    )
-
-    st.plotly_chart(fig_hourly, use_container_width=True)
-
-    # --- SECOND GRAPH: HOURLY ARRIVAL BY SAMPLE TYPE ---
-    st.markdown("---")
-    st.subheader(f"🩸 Hourly Arrival Pattern by Sample Type ({selected_date})")
-
-    unique_tubes_df["Sample_Type_Clean"] = (
-        unique_tubes_df[COL_MATERIAL].fillna("Unknown").astype(str)
-    )
-    sample_types_list = (
-        unique_tubes_df["Sample_Type_Clean"].value_counts().index.tolist()
-    )
-
-    hr_mat_pivot = (
-        unique_tubes_df.groupby(["Arrival_Hour", "Sample_Type_Clean"])
-        .size()
-        .unstack(fill_value=0)
-        .reindex(range(24), fill_value=0)
-    )
-
-    fig_hourly_mat = go.Figure()
-    palette = px.colors.qualitative.Set2 + px.colors.qualitative.Bold
-
-    for idx, mat_name in enumerate(sample_types_list):
-        if mat_name in hr_mat_pivot.columns:
-            fig_hourly_mat.add_trace(
-                go.Scatter(
-                    x=hours_labels,
-                    y=hr_mat_pivot[mat_name].values,
-                    name=mat_name,
-                    mode="lines+markers",
-                    line=dict(
-                        color=palette[idx % len(palette)],
-                        width=2.5,
-                    ),
-                    marker=dict(size=7),
-                )
-            )
-
-    fig_hourly_mat.update_layout(
-        hovermode="x unified",
-        template="plotly_white",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            title="",
-        ),
-        margin=dict(l=10, r=10, t=35, b=10),
-        height=430,
-    )
-    fig_hourly_mat.update_xaxes(
-        title_text="Hour of Day (12:00 a.m. - 11:00 p.m.)"
-    )
-    fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
-
-    st.plotly_chart(fig_hourly_mat, use_container_width=True)
-
-    with st.expander("📋 View Hourly Sample Type Arrival Table"):
-        mat_table_display = hr_mat_pivot[sample_types_list].copy()
-        mat_table_display.index = hours_labels
-        mat_table_display.index.name = "Hour of Day"
-        mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
-        st.dataframe(
-            mat_table_display.reset_index(),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-# =========================================================
-# SIDEBAR EXCEL EXPORT GENERATOR
-# =========================================================
-output = io.BytesIO()
-with pd.ExcelWriter(output, engine="openpyxl") as writer:
-    assay_summary_excel.to_excel(
-        writer, sheet_name="Assay Summary (CC vs IM)", index=False
-    )
-    rerun_summary_df.to_excel(
-        writer, sheet_name="Rerun Rate Summary", index=False
-    )
-    df_per_test_tat.to_excel(
-        writer, sheet_name="Test TAT Details", index=False
-    )
-    test_combo_freq.to_excel(
-        writer, sheet_name="Test & Inst Combos", index=False
-    )
-    inst_combo_freq.to_excel(
-        writer, sheet_name="Overall Inst Combos", index=False
-    )
-    daily_overview_display.to_excel(
-        writer, sheet_name="Daily Volume Overview", index=False
-    )
-    if not rerun_raw_df.empty:
-        rerun_raw_df.drop(
-            columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-            errors="ignore",
-        ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
-    if test_log_export is not None:
-        safe_sheet = re.sub(
-            r"[\\/*?:\[\]]", "_", f"TestAnalysis_{selected_test}"
-        )[:31]
-        test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
-    df.drop(
-        columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-        errors="ignore",
-    ).to_excel(writer, sheet_name="Raw Selected Date Data", index=False)
-
-excel_data = output.getvalue()
-
-with export_placeholder.container():
-    st.markdown("### 3. Export Report")
-    st.download_button(
-        label=f"📥 Download Excel ({selected_date})",
-        data=excel_data,
-        file_name=f"Lab_Report_{selected_date}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        type="primary",
-    )
+            st.
