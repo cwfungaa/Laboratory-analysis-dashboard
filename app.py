@@ -37,7 +37,7 @@ st.markdown(
 
     /* Clean Borderless Underline Tab Bar (No Rectangles) */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 28px;
+        gap: 24px;
         background-color: transparent !important;
         padding: 0 4px;
         border: none !important;
@@ -56,7 +56,7 @@ st.markdown(
         transition: all 0.2s ease;
     }
     .stTabs [data-baseweb="tab"] p {
-        font-size: 1.05rem !important;
+        font-size: 1.02rem !important;
         font-weight: 600 !important;
         color: #94a3b8 !important;
         margin: 0 !important;
@@ -972,20 +972,22 @@ k8.metric(
 st.markdown("<br>", unsafe_allow_html=True)
 
 # =========================================================
-# TABBED WORKSPACE
+# TABBED WORKSPACE (7 DEDICATED TABS)
 # =========================================================
 (
     tab_overview,
     tab_reruns,
     tab_test_specific,
-    tab_workflows,
+    tab_test_combos,
+    tab_instruments,
     tab_hourly,
     tab_chatbot,
 ) = st.tabs([
     "🧬 Assay & Volume Overview",
     "🔄 Rerun Rate Analysis",
     "🧪 Test Specific Analysis",
-    "⚙️ Test combination & Instrument selection",
+    "🧩 Test Combinations",
+    "⚙️ Instrument Selection",
     "📈 Hourly Arrival Pattern",
     "💬 Instant Comparison Bot",
 ])
@@ -1496,9 +1498,95 @@ with tab_test_specific:
             )
 
 # ---------------------------------------------------------
-# TAB 4: TEST COMBINATION & INSTRUMENT SELECTION
+# TAB 4: TEST COMBINATIONS (DEDICATED TAB)
 # ---------------------------------------------------------
-with tab_workflows:
+with tab_test_combos:
+    st.subheader(f"🧩 Test Combinations & Routing ({selected_date})")
+
+    # Top KPI Strip for Test Combinations
+    tc_kpi1, tc_kpi2, tc_kpi3 = st.columns(3)
+    top_test_combo_row = (
+        test_combo_freq.iloc[0] if not test_combo_freq.empty else None
+    )
+    distinct_test_combos = int(
+        sample_level_df["Test_Combination"].nunique()
+    )
+
+    tc_kpi1.metric(
+        "🏆 Top Test Combination",
+        top_test_combo_row["Test Combination"]
+        if top_test_combo_row is not None
+        else "N/A",
+        f"{top_test_combo_row['Frequency']:,} samples ({top_test_combo_row['Instrument Combination']})"
+        if top_test_combo_row is not None
+        else "",
+    )
+    tc_kpi2.metric(
+        "🔢 Distinct Test Combinations",
+        f"{distinct_test_combos:,}",
+        f"Across {len(sample_level_df):,} unique tubes",
+    )
+    tc_kpi3.metric(
+        "📊 Top Combo Share of Tubes",
+        f"{(top_test_combo_row['Frequency'] / len(sample_level_df) * 100):.1f}%"
+        if (top_test_combo_row is not None and len(sample_level_df) > 0)
+        else "0.0%",
+        "Single largest test panel",
+    )
+
+    st.markdown("---")
+
+    combo_c1, combo_c2 = st.columns([1.25, 1], gap="large")
+    with combo_c1:
+        st.markdown("#### Top 15 Test Combinations by Sample Count")
+        top_combos = test_combo_freq.head(15).iloc[::-1]
+        fig_combos = px.bar(
+            top_combos,
+            x="Frequency",
+            y="Test Combination",
+            color="Instrument Combination",
+            orientation="h",
+            text="Frequency",
+            labels={"Frequency": "Sample Count", "Test Combination": ""},
+            height=480,
+            template="plotly_white",
+        )
+        fig_combos.update_layout(
+            barmode="stack",
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                title="",
+            ),
+            margin=dict(l=10, r=10, t=40, b=10),
+        )
+        st.plotly_chart(fig_combos, use_container_width=True)
+
+    with combo_c2:
+        st.markdown("#### Complete Test Combination Table")
+        st.dataframe(
+            test_combo_freq,
+            use_container_width=True,
+            hide_index=True,
+            height=480,
+            column_config={
+                "Frequency": st.column_config.NumberColumn(
+                    "Sample Count", format="%d"
+                ),
+            },
+        )
+
+# ---------------------------------------------------------
+# TAB 5: INSTRUMENT SELECTION & WORKLOAD (DEDICATED TAB)
+# ---------------------------------------------------------
+with tab_instruments:
+    st.subheader(
+        f"⚙️ Instrument Selection, Workload & Assays ({selected_date})"
+    )
+
     # 1. Instant At-a-Glance Workload Summary Ribbon (Zero Scrolling)
     if not inst_combo_freq.empty:
         top_by_samples = inst_combo_freq.sort_values(
@@ -1507,9 +1595,9 @@ with tab_workflows:
         top_by_tests = inst_combo_freq.sort_values(
             "Total Test Runs", ascending=False
         ).iloc[0]
-        top_test_combo_row = (
-            test_combo_freq.iloc[0] if not test_combo_freq.empty else None
-        )
+        most_diverse_inst = inst_combo_freq.sort_values(
+            "Distinct Assays", ascending=False
+        ).iloc[0]
 
         w_kpi1, w_kpi2, w_kpi3, w_kpi4 = st.columns(4)
         w_kpi1.metric(
@@ -1523,13 +1611,9 @@ with tab_workflows:
             f"{top_by_tests['Total Test Runs']:,} test runs ({top_by_tests['Distinct Assays']} assays)",
         )
         w_kpi3.metric(
-            "🧪 Most Common Test Combo",
-            top_test_combo_row["Test Combination"]
-            if top_test_combo_row is not None
-            else "N/A",
-            f"{top_test_combo_row['Frequency']:,} samples ({top_test_combo_row['Instrument Combination']})"
-            if top_test_combo_row is not None
-            else "",
+            "🧬 Broadest Assay Menu",
+            most_diverse_inst["Instrument Combination"],
+            f"{most_diverse_inst['Distinct Assays']} distinct assays",
         )
         w_kpi4.metric(
             "⚙️ Active Instrument Paths",
@@ -1539,7 +1623,6 @@ with tab_workflows:
         st.markdown("---")
 
     # 2. Side-by-Side Instrument Usage Chart + Live Instrument Test Breakdown
-    st.subheader(f"⚙️ Instrument Workload & Tests Behind Each Instrument ({selected_date})")
     inst_left, inst_right = st.columns([1.15, 1], gap="large")
 
     with inst_left:
@@ -1558,9 +1641,13 @@ with tab_workflows:
             ),
             color="Sample Count",
             color_continuous_scale="Teal",
-            custom_data=["Total Test Runs", "Distinct Assays", "Top_Tests_Hover"],
+            custom_data=[
+                "Total Test Runs",
+                "Distinct Assays",
+                "Top_Tests_Hover",
+            ],
             labels={"Instrument Combination": ""},
-            height=380,
+            height=410,
             template="plotly_white",
         )
         fig_inst.update_traces(
@@ -1590,7 +1677,8 @@ with tab_workflows:
                 key="inst_drilldown_select",
             )
             sel_inst_row = inst_combo_freq[
-                inst_combo_freq["Instrument Combination"] == selected_inst_combo
+                inst_combo_freq["Instrument Combination"]
+                == selected_inst_combo
             ].iloc[0]
             st.caption(
                 f"**{selected_inst_combo}** processed **{sel_inst_row['Sample Count']:,} samples** "
@@ -1620,7 +1708,7 @@ with tab_workflows:
                 inst_specific_tests[["Test Name", "Test Runs", "Share (%)"]],
                 use_container_width=True,
                 hide_index=True,
-                height=315,
+                height=345,
                 column_config={
                     "Test Runs": st.column_config.NumberColumn(
                         "Test Runs", format="%d"
@@ -1668,48 +1756,8 @@ with tab_workflows:
             },
         )
 
-    # 3. Top Test & Instrument Combinations Section
-    st.markdown("---")
-    st.subheader("🧪 Top Test Combinations & Instrument Routing")
-    combo_c1, combo_c2 = st.columns([1.2, 1], gap="large")
-    with combo_c1:
-        top_combos = test_combo_freq.head(12).iloc[::-1]
-        fig_combos = px.bar(
-            top_combos,
-            x="Frequency",
-            y="Test Combination",
-            color="Instrument Combination",
-            orientation="h",
-            text="Frequency",
-            labels={"Frequency": "Sample Count", "Test Combination": ""},
-            height=400,
-            template="plotly_white",
-        )
-        fig_combos.update_layout(
-            barmode="stack",
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1,
-                title="",
-            ),
-            margin=dict(l=10, r=10, t=40, b=10),
-        )
-        st.plotly_chart(fig_combos, use_container_width=True)
-
-    with combo_c2:
-        st.markdown("#### Test Combination Breakdown Table")
-        st.dataframe(
-            test_combo_freq,
-            use_container_width=True,
-            hide_index=True,
-            height=400,
-        )
-
 # ---------------------------------------------------------
-# TAB 5: HOURLY ARRIVAL PATTERN
+# TAB 6: HOURLY ARRIVAL PATTERN
 # ---------------------------------------------------------
 with tab_hourly:
     st.subheader(
@@ -1835,213 +1883,3 @@ with tab_hourly:
                         width=2.5,
                     ),
                     marker=dict(size=7),
-                )
-            )
-
-    fig_hourly_mat.update_layout(
-        hovermode="x unified",
-        template="plotly_white",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            title="",
-        ),
-        margin=dict(l=10, r=10, t=35, b=10),
-        height=430,
-    )
-    fig_hourly_mat.update_xaxes(
-        title_text="Time of Day (24h Clock)",
-        tickmode="array",
-        tickvals=tick_2h,
-        tickangle=0,
-    )
-    fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
-
-    st.plotly_chart(fig_hourly_mat, use_container_width=True)
-
-    with st.expander("📋 View Hourly Sample Type Arrival Table"):
-        mat_table_display = hr_mat_pivot[sample_types_list].copy()
-        mat_table_display.index = hours_windows_table
-        mat_table_display.index.name = "Time-of-Day Window (24h)"
-        mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
-        st.dataframe(
-            mat_table_display.reset_index(),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-# ---------------------------------------------------------
-# TAB 6: OFFLINE INSTANT COMPARISON BOT (NO API KEY NEEDED)
-# ---------------------------------------------------------
-with tab_chatbot:
-    st.subheader("💬 Offline Lab Data Comparison Bot")
-    st.caption(
-        f"100% local & offline — compares tests, dates, rerun rates, TATs, and instruments directly in Python. Active date: **{selected_date}**."
-    )
-
-    if "offline_chat_history" not in st.session_state:
-        st.session_state["offline_chat_history"] = [
-            {
-                "role": "assistant",
-                "content": (
-                    f"Ready! All calculations run **100% locally** on your uploaded file ({len(sorted_dates)} dates). "
-                    "Use the quick buttons below or type any comparison query (e.g., `Compare GLU vs TSH` or `Compare 2026-10-05 vs 2026-10-06`)."
-                ),
-            }
-        ]
-
-    # Interactive Side-by-Side Test Picker + Quick Buttons
-    avail_tests_chat = sorted(
-        df[COL_TEST_NAME].dropna().astype(str).unique().tolist()
-    )
-    picker_c1, picker_c2, picker_c3 = st.columns([1.2, 1.2, 1])
-    with picker_c1:
-        comp_test_a = st.selectbox(
-            "Quick Test A:",
-            avail_tests_chat,
-            index=0 if avail_tests_chat else None,
-            key="comp_test_a",
-        )
-    with picker_c2:
-        comp_test_b = st.selectbox(
-            "Quick Test B:",
-            avail_tests_chat,
-            index=1 if len(avail_tests_chat) > 1 else 0,
-            key="comp_test_b",
-        )
-    with picker_c3:
-        st.markdown("<br>", unsafe_allow_html=True)
-        compare_selected_btn = st.button(
-            "⚖️ Compare Selected Tests",
-            use_container_width=True,
-            type="primary",
-        )
-
-    q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
-    quick_prompt = None
-    if compare_selected_btn and comp_test_a and comp_test_b:
-        quick_prompt = (
-            f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
-        )
-    if q_col1.button(
-        "📅 Compare Peak Test vs. Peak Sample Day",
-        use_container_width=True,
-    ):
-        quick_prompt = (
-            f"Compare {peak_test_date} vs {peak_sample_date}"
-            if peak_test_date != peak_sample_date
-            else f"Compare {sorted_dates[0]} vs {sorted_dates[-1]}"
-        )
-    if q_col2.button(
-        f"🔄 Top 5 Rerun Tests ({selected_date})",
-        use_container_width=True,
-    ):
-        quick_prompt = f"Top 5 rerun tests on {selected_date}"
-    if q_col3.button(
-        f"⏱️ Top 5 Slowest TAT Tests ({selected_date})",
-        use_container_width=True,
-    ):
-        quick_prompt = f"Top 5 slowest TAT tests on {selected_date}"
-    if q_col4.button("🗑️ Clear", use_container_width=True):
-        st.session_state["offline_chat_history"] = []
-        st.rerun()
-
-    st.markdown("---")
-
-    # Render Chat History
-    chat_container = st.container(height=400)
-    with chat_container:
-        for msg in st.session_state["offline_chat_history"]:
-            with st.chat_message(msg["role"]):
-                st.markdown(msg["content"])
-
-    # User Question Input Form
-    with st.form("offline_chat_form", clear_on_submit=True):
-        inp_col, btn_col = st.columns([5, 1])
-        user_question = inp_col.text_input(
-            "Type a comparison query...",
-            placeholder=f"e.g., Compare GLU vs CREA or Compare {sorted_dates[0]} vs {sorted_dates[-1]}",
-            label_visibility="collapsed",
-        )
-        send_clicked = btn_col.form_submit_button(
-            "Compare ⚡", use_container_width=True, type="primary"
-        )
-
-    active_prompt = quick_prompt or (
-        user_question.strip()
-        if send_clicked and user_question.strip()
-        else None
-    )
-
-    if active_prompt:
-        st.session_state["offline_chat_history"].append({
-            "role": "user",
-            "content": active_prompt,
-        })
-        reply = run_offline_comparison_bot(
-            active_prompt,
-            df_raw,
-            df,
-            selected_date,
-            peak_test_date,
-            peak_sample_date,
-        )
-        st.session_state["offline_chat_history"].append({
-            "role": "assistant",
-            "content": reply,
-        })
-        st.rerun()
-
-# =========================================================
-# SIDEBAR EXCEL EXPORT GENERATOR
-# =========================================================
-output = io.BytesIO()
-with pd.ExcelWriter(output, engine="openpyxl") as writer:
-    assay_summary_excel.to_excel(
-        writer, sheet_name="Assay Summary (CC vs IM)", index=False
-    )
-    rerun_summary_df.to_excel(
-        writer, sheet_name="Rerun Rate Summary", index=False
-    )
-    df_per_test_tat.to_excel(
-        writer, sheet_name="Test TAT Details", index=False
-    )
-    test_combo_freq.to_excel(
-        writer, sheet_name="Test & Inst Combos", index=False
-    )
-    inst_combo_freq.drop(columns=["Top_Tests_Hover"], errors="ignore").to_excel(
-        writer, sheet_name="Overall Inst Combos", index=False
-    )
-    daily_overview_display.to_excel(
-        writer, sheet_name="Daily Volume Overview", index=False
-    )
-    if not rerun_raw_df.empty:
-        rerun_raw_df.drop(
-            columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-            errors="ignore",
-        ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
-    if test_log_export is not None:
-        safe_sheet = re.sub(
-            r"[\\/*?:\[\]]", "_", f"TestAnalysis_{selected_test}"
-        )[:31]
-        test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
-    df.drop(
-        columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-        errors="ignore",
-    ).to_excel(writer, sheet_name="Raw Selected Date Data", index=False)
-
-excel_data = output.getvalue()
-
-with export_placeholder.container():
-    st.markdown("### 3. Export Report")
-    st.download_button(
-        label=f"📥 Download Excel ({selected_date})",
-        data=excel_data,
-        file_name=f"Lab_Report_{selected_date}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        type="primary",
-    )
