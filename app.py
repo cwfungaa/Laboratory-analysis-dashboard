@@ -19,12 +19,10 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Clean background & typography */
     .block-container {
         padding-top: 1.5rem;
         padding-bottom: 2rem;
     }
-    /* Styled KPI Metric Cards */
     div[data-testid="metric-container"] {
         background-color: #ffffff;
         border: 1px solid #e2e8f0;
@@ -38,7 +36,6 @@ st.markdown(
         font-weight: 600 !important;
         color: #475569 !important;
     }
-    /* Tab styling */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
         border-bottom: 1px solid #e2e8f0;
@@ -140,7 +137,6 @@ def load_and_parse_data(file_bytes, file_name):
         + df_raw[COL_SAMPLE_ID].astype(str)
     )
 
-    # Parse ResultNumber safely (default to 1 if missing/non-numeric)
     if COL_RESULT_NUM in df_raw.columns:
         df_raw[COL_RESULT_NUM] = pd.to_numeric(
             df_raw[COL_RESULT_NUM], errors="coerce"
@@ -148,7 +144,6 @@ def load_and_parse_data(file_bytes, file_name):
     else:
         df_raw[COL_RESULT_NUM] = 1
 
-    # Classify Assay Type based on ACN (10000 to 20000 = IM, otherwise CC)
     acn_numeric = pd.to_numeric(df_raw[COL_ACN], errors="coerce")
     df_raw["Assay_Category"] = acn_numeric.apply(
         lambda x: "Immunoassay (IM)"
@@ -199,12 +194,6 @@ if uploaded_file is None:
 # =========================================================
 with st.spinner("Loading and parsing dataset..."):
     df_raw = load_and_parse_data(uploaded_file.getvalue(), uploaded_file.name)
-
-has_result_num_col = COL_RESULT_NUM in pd.read_csv(
-    io.BytesIO(uploaded_file.getvalue()), nrows=1
-).columns if (
-    uploaded_file.name.endswith(".csv") or uploaded_file.name.endswith(".txt")
-) else True
 
 valid_df = df_raw.dropna(subset=["Arrival_Date"])
 if valid_df.empty:
@@ -271,7 +260,6 @@ with st.sidebar:
         st.session_state["authenticated"] = False
         st.rerun()
 
-# Filter data for selected date
 df = df_raw[df_raw["Arrival_Date"] == selected_date].copy()
 df["TAT_Scan_to_Result"] = (
     df["ResultDateTime"] - df["FirstScanDateTime"]
@@ -292,9 +280,6 @@ cc_to_im_rel_str = (
     f"{cc_to_im_pct_ratio:.1f}%" if cc_to_im_pct_ratio is not None else "N/A"
 )
 
-# --- RERUN RATE CALCULATIONS (SAMPLE-TEST LEVEL) ---
-# Deduplicate by Unique_Tube_ID + TestName taking max ResultNumber
-# Prevents inflated denominators when reruns generate extra rows
 unique_test_events = df.groupby(
     ["Unique_Tube_ID", COL_TEST_NAME, "Assay_Category"], as_index=False
 )[COL_RESULT_NUM].max()
@@ -348,10 +333,8 @@ overall_rerun_rate = (
     else 0.0
 )
 
-# Raw rows where ResultNumber > 1
 rerun_raw_df = df[df[COL_RESULT_NUM] > 1].copy()
 
-# Per-Test TAT & Assay Category
 df_per_test_tat = (
     df.groupby([COL_TEST_NAME, "Assay_Category"])["TAT_Scan_to_Result"]
     .agg(["count", "mean"])
@@ -366,7 +349,6 @@ df_per_test_tat.columns = [
 ]
 df_per_test_tat = df_per_test_tat.sort_values("Total Count", ascending=False)
 
-# Assay Category Summary (CC vs IM)
 assay_summary_df = (
     df.groupby("Assay_Category")
     .agg(
@@ -410,7 +392,6 @@ assay_summary_excel = pd.concat(
     [assay_summary_df, ratio_rows], ignore_index=True
 )
 
-# Sample-Level Aggregation
 sample_level_df = (
     df.groupby("Unique_Tube_ID")
     .agg(
@@ -464,7 +445,6 @@ inst_combo_freq.columns = ["Instrument Combination", "Sample Count"]
 sample_type_freq = sample_level_df["Sample_Type"].value_counts().reset_index()
 sample_type_freq.columns = ["Sample Type", "Count"]
 
-# Daily Overview Table
 daily_overview_display = daily_stats.reset_index().copy()
 daily_overview_display["Peak Status"] = daily_overview_display[
     "Arrival_Date"
@@ -505,7 +485,6 @@ with header_col2:
             height=200,
         )
 
-# 8-Column KPI Strip (including Rerun Rate)
 k1, k2, k3, k4, k5, k6, k7, k8 = st.columns(8)
 avg_overall_tat = df["TAT_Scan_to_Result"].mean()
 
@@ -549,7 +528,7 @@ tab_reruns, tab_overview, tab_first_scan, tab_workflows, tab_hourly = st.tabs([
 ])
 
 # ---------------------------------------------------------
-# TAB 1: RERUN RATE ANALYSIS (NEW FEATURE)
+# TAB 1: RERUN RATE ANALYSIS
 # ---------------------------------------------------------
 with tab_reruns:
     st.subheader(f"🔄 Test Rerun Rate Breakdown ({selected_date})")
@@ -557,7 +536,6 @@ with tab_reruns:
         "Calculated at the unique sample-test level: samples where `ResultNumber > 1` divided by total unique samples tested for each assay."
     )
 
-    # Top Rerun Summary Metrics
     r_col1, r_col2, r_col3, r_col4 = st.columns(4)
     tests_with_reruns = rerun_summary_df[rerun_summary_df["Rerun_Samples"] > 0]
     top_rerun_test = (
@@ -607,7 +585,6 @@ with tab_reruns:
 
     st.markdown("---")
 
-    # Filter controls for Rerun Table & Chart
     f_col1, f_col2, f_col3 = st.columns([1.2, 1.2, 1.6])
     with f_col1:
         rerun_cat_filter = st.selectbox(
@@ -655,4 +632,564 @@ with tab_reruns:
                 top_reruns_chart,
                 x="Rerun Rate (%)",
                 y="Test Name",
-                color="Assay Category
+                color="Assay Category",
+                orientation="h",
+                text=top_reruns_chart.apply(
+                    lambda r: f"{r['Rerun Rate (%)']:.1f}% ({int(r['Rerun_Samples'])}/{int(r['Unique_Samples_Tested'])})",
+                    axis=1,
+                ),
+                color_discrete_map={
+                    "Clinical Chemistry (CC)": "#0284c7",
+                    "Immunoassay (IM)": "#f97316",
+                },
+                labels={"Test Name": "", "Rerun Rate (%)": "Rerun Rate (%)"},
+                height=460,
+                template="plotly_white",
+            )
+            fig_rerun.update_traces(textposition="outside")
+            fig_rerun.update_layout(
+                legend=dict(
+                    orientation="h",
+                    yanchor="bottom",
+                    y=1.02,
+                    xanchor="right",
+                    x=1,
+                    title="",
+                ),
+                margin=dict(l=10, r=65, t=40, b=10),
+            )
+            st.plotly_chart(fig_rerun, use_container_width=True)
+        else:
+            st.success(
+                "🎉 No reruns recorded for the selected filters on this date!"
+            )
+
+    with table_r_col:
+        st.markdown("#### Per-Test Rerun Rate Table")
+        max_rate_val = (
+            float(filtered_rerun_df["Rerun Rate (%)"].max())
+            if not filtered_rerun_df.empty
+            else 10.0
+        )
+        st.dataframe(
+            filtered_rerun_df,
+            use_container_width=True,
+            hide_index=True,
+            height=460,
+            column_config={
+                "Unique_Samples_Tested": st.column_config.NumberColumn(
+                    "Total Samples", format="%d"
+                ),
+                "Single_Run_Samples": st.column_config.NumberColumn(
+                    "1st-Pass OK", format="%d"
+                ),
+                "Rerun_Samples": st.column_config.NumberColumn(
+                    "Rerun Samples", format="%d"
+                ),
+                "Max_Run_Attempt": st.column_config.NumberColumn(
+                    "Max Result#", format="%d"
+                ),
+                "Rerun Rate (%)": st.column_config.ProgressColumn(
+                    "Rerun Rate (%)",
+                    format="%.2f%%",
+                    min_value=0,
+                    max_value=max(max_rate_val, 5.0),
+                ),
+            },
+        )
+
+    with st.expander(
+        f"🔍 Inspect Raw Rerun Records (`ResultNumber > 1` — {len(rerun_raw_df):,} rows)",
+        expanded=False,
+    ):
+        if not rerun_raw_df.empty:
+            rerun_display_cols = [
+                c
+                for c in [
+                    COL_SAMPLE_ID,
+                    COL_TEST_NAME,
+                    "Assay_Category",
+                    COL_RESULT_NUM,
+                    COL_INSTRUMENT,
+                    COL_MATERIAL,
+                    "FirstScanDateTime",
+                    "ResultDateTime",
+                    "TAT_Scan_to_Result",
+                ]
+                if c in rerun_raw_df.columns
+            ]
+            st.dataframe(
+                rerun_raw_df[rerun_display_cols].sort_values(
+                    by=[COL_TEST_NAME, COL_SAMPLE_ID, COL_RESULT_NUM]
+                ),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No rows with `ResultNumber > 1` found on this date.")
+
+# ---------------------------------------------------------
+# TAB 2: ASSAY & VOLUME OVERVIEW
+# ---------------------------------------------------------
+with tab_overview:
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.subheader(
+            f"🧬 Clinical Chemistry (CC) vs. Immunoassay (IM) — {cc_to_im_split_str}"
+        )
+        fig_assay = px.pie(
+            assay_summary_df,
+            values="Total Tests",
+            names="Assay Category",
+            hole=0.48,
+            color="Assay Category",
+            color_discrete_map={
+                "Clinical Chemistry (CC)": "#0284c7",
+                "Immunoassay (IM)": "#f97316",
+            },
+            height=370,
+            template="plotly_white",
+        )
+        fig_assay.update_traces(
+            textposition="inside", textinfo="percent+label+value"
+        )
+        fig_assay.update_layout(margin=dict(l=10, r=10, t=20, b=10))
+        st.plotly_chart(fig_assay, use_container_width=True)
+        with st.expander("View CC vs. IM Summary & Ratio Table"):
+            st.dataframe(
+                assay_summary_excel, use_container_width=True, hide_index=True
+            )
+
+        st.subheader("🩸 Sample Material Distribution")
+        fig_mat = px.pie(
+            sample_type_freq,
+            values="Count",
+            names="Sample Type",
+            hole=0.48,
+            color_discrete_sequence=px.colors.qualitative.Set2,
+            height=370,
+            template="plotly_white",
+        )
+        fig_mat.update_traces(textposition="inside", textinfo="percent+label")
+        fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
+        st.plotly_chart(fig_mat, use_container_width=True)
+        with st.expander("View Sample Material Data Table"):
+            st.dataframe(
+                sample_type_freq, use_container_width=True, hide_index=True
+            )
+
+    with col2:
+        st.subheader("⏱️ Top Tests by Volume, Assay Type & Avg TAT")
+        top_tat = df_per_test_tat.head(15).iloc[::-1]
+        fig_tat = px.bar(
+            top_tat,
+            x="Total Count",
+            y="Test Name",
+            color="Assay Category",
+            orientation="h",
+            text=top_tat.apply(
+                lambda r: f"{r['Total Count']} ({r['Avg Scan-to-Result TAT (Min)']}m)",
+                axis=1,
+            ),
+            hover_data=["Assay Category", "Avg Scan-to-Result TAT (Min)"],
+            color_discrete_map={
+                "Clinical Chemistry (CC)": "#0284c7",
+                "Immunoassay (IM)": "#f97316",
+            },
+            labels={
+                "Test Name": "",
+                "Avg Scan-to-Result TAT (Min)": "Avg TAT (min)",
+            },
+            height=480,
+            template="plotly_white",
+        )
+        fig_tat.update_traces(textposition="outside")
+        fig_tat.update_layout(
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                title="",
+            ),
+            margin=dict(l=10, r=55, t=40, b=10),
+        )
+        st.plotly_chart(fig_tat, use_container_width=True)
+        with st.expander("View All Test Volumes & TAT Table", expanded=True):
+            st.dataframe(
+                df_per_test_tat,
+                use_container_width=True,
+                hide_index=True,
+                height=260,
+            )
+
+# ---------------------------------------------------------
+# TAB 3: TEST FIRST SCAN TIME EXPLORER
+# ---------------------------------------------------------
+with tab_first_scan:
+    st.subheader(f"🕒 Test First Scan Time Explorer ({selected_date})")
+
+    test_counts_on_date = df[COL_TEST_NAME].dropna().astype(str).value_counts()
+    available_tests = sorted(test_counts_on_date.index.tolist())
+
+    col_t_select, col_t_summary = st.columns([1.2, 2.8])
+    with col_t_select:
+        selected_test = st.selectbox(
+            "🧪 Select Test to Inspect:",
+            options=["All Tests (Overview)"] + available_tests,
+            index=0,
+            format_func=lambda t: t
+            if t == "All Tests (Overview)"
+            else f"{t} ({test_counts_on_date[t]:,} rows)",
+        )
+
+    test_log_export = None
+    if selected_test != "All Tests (Overview)":
+        df_test = (
+            df[df[COL_TEST_NAME].astype(str) == selected_test]
+            .dropna(subset=["FirstScanDateTime"])
+            .sort_values("FirstScanDateTime")
+            .copy()
+        )
+
+        if not df_test.empty:
+            first_scan_earliest = (
+                df_test["FirstScanDateTime"].min().strftime("%H:%M:%S")
+            )
+            first_scan_median = (
+                df_test["FirstScanDateTime"].median().strftime("%H:%M:%S")
+            )
+            first_scan_latest = (
+                df_test["FirstScanDateTime"].max().strftime("%H:%M:%S")
+            )
+            df_test["Scan_Hour"] = df_test["FirstScanDateTime"].dt.hour
+            peak_hour = int(df_test["Scan_Hour"].mode().iloc[0])
+            avg_test_tat = df_test["TAT_Scan_to_Result"].mean()
+
+            with col_t_summary:
+                m1, m2, m3, m4, m5 = st.columns(5)
+                m1.metric("Test Volume", f"{len(df_test):,}")
+                m2.metric("Earliest Scan", first_scan_earliest)
+                m3.metric("Median Scan", first_scan_median)
+                m4.metric("Latest Scan", first_scan_latest)
+                m5.metric(
+                    "Peak Hr / Avg TAT",
+                    f"{peak_hour:02d}:00",
+                    f"{avg_test_tat:.1f}m TAT"
+                    if pd.notna(avg_test_tat)
+                    else "N/A",
+                )
+
+            chart_c1, chart_c2 = st.columns(2)
+
+            with chart_c1:
+                hr_test_counts = (
+                    df_test["Scan_Hour"]
+                    .value_counts()
+                    .reindex(range(24), fill_value=0)
+                )
+                hr_labels = [f"{h:02d}:00" for h in range(24)]
+                fig_test_hr = px.bar(
+                    x=hr_labels,
+                    y=hr_test_counts.values,
+                    text=hr_test_counts.values,
+                    labels={
+                        "x": "Hour of First Scan",
+                        "y": "Number of Tests",
+                    },
+                    title=f"Hourly First Scan Distribution — {selected_test}",
+                    color_discrete_sequence=["#0284c7"],
+                    height=350,
+                    template="plotly_white",
+                )
+                fig_test_hr.update_traces(textposition="outside")
+                fig_test_hr.update_layout(margin=dict(l=10, r=10, t=40, b=10))
+                st.plotly_chart(fig_test_hr, use_container_width=True)
+
+            with chart_c2:
+                df_test["Instrument_Label"] = (
+                    df_test[COL_INSTRUMENT].fillna("Unassigned").astype(str)
+                )
+                df_test["FirstScanTime_Str"] = df_test[
+                    "FirstScanDateTime"
+                ].dt.strftime("%H:%M:%S")
+                df_test["ResultTime_Str"] = (
+                    df_test["ResultDateTime"]
+                    .dt.strftime("%H:%M:%S")
+                    .fillna("N/A")
+                )
+
+                fig_test_scatter = px.scatter(
+                    df_test,
+                    x="FirstScanDateTime",
+                    y="Instrument_Label",
+                    color="Instrument_Label",
+                    hover_data={
+                        COL_SAMPLE_ID: True,
+                        COL_RESULT_NUM: True,
+                        "FirstScanTime_Str": True,
+                        "ResultTime_Str": True,
+                        "TAT_Scan_to_Result": ":.1f",
+                        "FirstScanDateTime": False,
+                        "Instrument_Label": False,
+                    },
+                    labels={
+                        "FirstScanDateTime": "First Scan Time",
+                        "Instrument_Label": "Instrument",
+                        "FirstScanTime_Str": "First Scan Time",
+                        "ResultTime_Str": "Result Time",
+                        "TAT_Scan_to_Result": "TAT (Min)",
+                    },
+                    title=f"Exact First Scan Timeline by Instrument — {selected_test}",
+                    height=350,
+                    template="plotly_white",
+                )
+                fig_test_scatter.update_traces(
+                    marker=dict(size=9, opacity=0.75)
+                )
+                fig_test_scatter.update_layout(
+                    showlegend=False, margin=dict(l=10, r=10, t=40, b=10)
+                )
+                st.plotly_chart(fig_test_scatter, use_container_width=True)
+
+            with st.expander(
+                f"📋 View All First Scan Timestamps for {selected_test} ({len(df_test):,} rows)",
+                expanded=True,
+            ):
+                test_log_export = pd.DataFrame({
+                    "SampleID": df_test[COL_SAMPLE_ID],
+                    "TestName": df_test[COL_TEST_NAME],
+                    "ResultNumber": df_test[COL_RESULT_NUM],
+                    "Material": df_test[COL_MATERIAL],
+                    "Instrument": df_test[COL_INSTRUMENT],
+                    "FirstScanDate": df_test["FirstScanDateTime"].dt.strftime(
+                        "%Y-%m-%d"
+                    ),
+                    "FirstScanTime": df_test["FirstScanDateTime"].dt.strftime(
+                        "%H:%M:%S"
+                    ),
+                    "ResultTime": df_test["ResultDateTime"].dt.strftime(
+                        "%H:%M:%S"
+                    ),
+                    "ValidationTime": df_test[
+                        "ValidationDateTime"
+                    ].dt.strftime("%H:%M:%S"),
+                    "Scan-to-Result TAT (Min)": df_test[
+                        "TAT_Scan_to_Result"
+                    ].round(2),
+                })
+                st.dataframe(
+                    test_log_export, use_container_width=True, hide_index=True
+                )
+        else:
+            st.warning(
+                f"No valid First Scan timestamps found for `{selected_test}` on `{selected_date}`."
+            )
+    else:
+        with col_t_summary:
+            st.info(
+                "👈 Select a specific test from the dropdown on the left to inspect its earliest, median, and latest First Scan times, hourly arrival distribution, and sample-level timestamps."
+            )
+
+# ---------------------------------------------------------
+# TAB 4: TEST & INSTRUMENT WORKFLOWS
+# ---------------------------------------------------------
+with tab_workflows:
+    wf_col1, wf_col2 = st.columns([1.2, 1], gap="large")
+
+    with wf_col1:
+        st.subheader("🧪 Top Test & Instrument Combinations")
+        top_combos = test_combo_freq.head(12).iloc[::-1]
+        fig_combos = px.bar(
+            top_combos,
+            x="Frequency",
+            y="Test Combination",
+            color="Instrument Combination",
+            orientation="h",
+            text="Frequency",
+            labels={"Frequency": "Sample Count", "Test Combination": ""},
+            height=450,
+            template="plotly_white",
+        )
+        fig_combos.update_layout(
+            barmode="stack",
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                title="",
+            ),
+            margin=dict(l=10, r=10, t=40, b=10),
+        )
+        st.plotly_chart(fig_combos, use_container_width=True)
+        with st.expander("View Test & Instrument Data Table", expanded=True):
+            st.dataframe(
+                test_combo_freq,
+                use_container_width=True,
+                hide_index=True,
+                height=260,
+            )
+
+    with wf_col2:
+        st.subheader("⚙️ Overall Instrument Usage")
+        top_inst = inst_combo_freq.head(12).iloc[::-1]
+        fig_inst = px.bar(
+            top_inst,
+            x="Sample Count",
+            y="Instrument Combination",
+            orientation="h",
+            text="Sample Count",
+            color="Sample Count",
+            color_continuous_scale="Teal",
+            labels={"Instrument Combination": ""},
+            height=450,
+            template="plotly_white",
+        )
+        fig_inst.update_layout(
+            coloraxis_showscale=False, margin=dict(l=10, r=10, t=40, b=10)
+        )
+        st.plotly_chart(fig_inst, use_container_width=True)
+        with st.expander("View Instrument Usage Data Table", expanded=True):
+            st.dataframe(
+                inst_combo_freq,
+                use_container_width=True,
+                hide_index=True,
+                height=260,
+            )
+
+# ---------------------------------------------------------
+# TAB 5: HOURLY ARRIVAL PATTERN
+# ---------------------------------------------------------
+with tab_hourly:
+    st.subheader(f"📈 Hourly Arrival Pattern ({selected_date})")
+    df["Arrival_Hour"] = df["FirstScanDateTime"].dt.hour
+    hr_tubes = (
+        df.drop_duplicates(subset=["Unique_Tube_ID"])["Arrival_Hour"]
+        .value_counts()
+        .reindex(range(24), fill_value=0)
+    )
+    hr_cc = (
+        df[df["Assay_Category"] == "Clinical Chemistry (CC)"]["Arrival_Hour"]
+        .value_counts()
+        .reindex(range(24), fill_value=0)
+    )
+    hr_im = (
+        df[df["Assay_Category"] == "Immunoassay (IM)"]["Arrival_Hour"]
+        .value_counts()
+        .reindex(range(24), fill_value=0)
+    )
+    hours_labels = [f"{h:02d}:00" for h in range(24)]
+
+    fig_hourly = make_subplots(specs=[[{"secondary_y": True}]])
+
+    fig_hourly.add_trace(
+        go.Scatter(
+            x=hours_labels,
+            y=hr_tubes.values,
+            name="Total Tubes",
+            mode="lines+markers",
+            line=dict(color="#0d9488", width=3),
+            marker=dict(size=8),
+        ),
+        secondary_y=False,
+    )
+    fig_hourly.add_trace(
+        go.Scatter(
+            x=hours_labels,
+            y=hr_cc.values,
+            name="Clinical Chemistry (CC) Tests",
+            mode="lines+markers",
+            line=dict(color="#0284c7", width=2.5, dash="dash"),
+            marker=dict(size=7, symbol="square"),
+        ),
+        secondary_y=True,
+    )
+    fig_hourly.add_trace(
+        go.Scatter(
+            x=hours_labels,
+            y=hr_im.values,
+            name="Immunoassay (IM) Tests",
+            mode="lines+markers",
+            line=dict(color="#f97316", width=2.5, dash="dot"),
+            marker=dict(size=7, symbol="diamond"),
+        ),
+        secondary_y=True,
+    )
+
+    fig_hourly.update_layout(
+        hovermode="x unified",
+        template="plotly_white",
+        legend=dict(
+            orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
+        ),
+        margin=dict(l=10, r=10, t=30, b=10),
+        height=450,
+    )
+    fig_hourly.update_xaxes(title_text="Hour of Day (00:00 - 23:59)")
+    fig_hourly.update_yaxes(
+        title_text="Number of Tubes",
+        title_font=dict(color="#0d9488"),
+        secondary_y=False,
+    )
+    fig_hourly.update_yaxes(
+        title_text="Number of Tests (CC & IM)",
+        title_font=dict(color="#0284c7"),
+        secondary_y=True,
+    )
+
+    st.plotly_chart(fig_hourly, use_container_width=True)
+
+# =========================================================
+# SIDEBAR EXCEL EXPORT GENERATOR
+# =========================================================
+output = io.BytesIO()
+with pd.ExcelWriter(output, engine="openpyxl") as writer:
+    rerun_summary_df.to_excel(
+        writer, sheet_name="Rerun Rate Summary", index=False
+    )
+    assay_summary_excel.to_excel(
+        writer, sheet_name="Assay Summary (CC vs IM)", index=False
+    )
+    df_per_test_tat.to_excel(
+        writer, sheet_name="Test TAT Details", index=False
+    )
+    test_combo_freq.to_excel(
+        writer, sheet_name="Test & Inst Combos", index=False
+    )
+    inst_combo_freq.to_excel(
+        writer, sheet_name="Overall Inst Combos", index=False
+    )
+    daily_overview_display.to_excel(
+        writer, sheet_name="Daily Volume Overview", index=False
+    )
+    if not rerun_raw_df.empty:
+        rerun_raw_df.drop(
+            columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
+            errors="ignore",
+        ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
+    if test_log_export is not None:
+        safe_sheet = re.sub(
+            r"[\\/*?:\[\]]", "_", f"FirstScan_{selected_test}"
+        )[:31]
+        test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
+    df.drop(
+        columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
+        errors="ignore",
+    ).to_excel(writer, sheet_name="Raw Selected Date Data", index=False)
+
+excel_data = output.getvalue()
+
+with export_placeholder.container():
+    st.markdown("### 3. Export Report")
+    st.download_button(
+        label=f"📥 Download Excel ({selected_date})",
+        data=excel_data,
+        file_name=f"Lab_Report_{selected_date}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        type="primary",
+    )
