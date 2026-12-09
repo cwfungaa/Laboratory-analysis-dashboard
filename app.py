@@ -1,7 +1,5 @@
 import io
 import re
-from google import genai
-from google.genai import types
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -208,86 +206,330 @@ def load_and_parse_data(file_bytes, file_name):
     return df_raw
 
 
-@st.cache_data(show_spinner=False)
-def build_ai_dataset_context(df_all):
-    """Build a compact, privacy-safe aggregate summary across all dates for Gemini comparisons."""
-    valid = df_all.dropna(subset=["Arrival_Date"]).copy()
-    valid["TAT_Min"] = (
-        valid["ResultDateTime"] - valid["FirstScanDateTime"]
+# =========================================================
+# OFFLINE LOCAL COMPARISON ENGINE (ZERO EXTERNAL API)
+# =========================================================
+def compute_date_kpis(df_sub, date_label):
+    """Compute standardized KPI dictionary for a single date slice."""
+    tot_rows = len(df_sub)
+    uniq_tubes = int(df_sub["Unique_Tube_ID"].nunique())
+    cc_n = int((df_sub["Assay_Category"] == "Clinical Chemistry (CC)").sum())
+    im_n = int((df_sub["Assay_Category"] == "Immunoassay (IM)").sum())
+    cc_pct_val = round(cc_n / tot_rows * 100, 1) if tot_rows else 0.0
+    im_pct_val = round(im_n / tot_rows * 100, 1) if tot_rows else 0.0
+
+    ev = df_sub.groupby(["Unique_Tube_ID", COL_TEST_NAME])[
+        COL_RESULT_NUM
+    ].max()
+    tot_pairs = int(len(ev))
+    rerun_pairs = int((ev > 1).sum())
+    rerun_pct = round(rerun_pairs / tot_pairs * 100, 2) if tot_pairs else 0.0
+
+    tat_series = (
+        df_sub["ResultDateTime"] - df_sub["FirstScanDateTime"]
     ).dt.total_seconds() / 60
-    valid["Arrival_Hour"] = valid["FirstScanDateTime"].dt.hour
-
-    # 1. Daily summary across all dates
-    daily_list = []
-    for d, grp in valid.groupby("Arrival_Date"):
-        uniq_ev = grp.groupby(["Unique_Tube_ID", COL_TEST_NAME])[
-            COL_RESULT_NUM
-        ].max()
-        reruns = int((uniq_ev > 1).sum())
-        tot_ev = int(len(uniq_ev))
-        cc_n = int((grp["Assay_Category"] == "Clinical Chemistry (CC)").sum())
-        im_n = int((grp["Assay_Category"] == "Immunoassay (IM)").sum())
-        daily_list.append({
-            "Date": str(d),
-            "Total_Test_Rows": int(len(grp)),
-            "Unique_Tubes": int(grp["Unique_Tube_ID"].nunique()),
-            "CC_Tests": cc_n,
-            "IM_Tests": im_n,
-            "Rerun_Pairs": reruns,
-            "Rerun_Rate_%": round(reruns / tot_ev * 100, 2) if tot_ev else 0.0,
-            "Avg_TAT_Min": round(float(grp["TAT_Min"].mean()), 2)
-            if grp["TAT_Min"].notna().any()
-            else None,
-        })
-    daily_summary_csv = pd.DataFrame(daily_list).to_csv(index=False)
-
-    # 2. Per-date + per-test metrics (volume, TAT, rerun rate)
-    ev_all = (
-        valid.groupby(
-            ["Arrival_Date", COL_TEST_NAME, "Assay_Category", "Unique_Tube_ID"],
-            as_index=False,
-        )
-        .agg(
-            Max_Run=(COL_RESULT_NUM, "max"),
-            Avg_TAT=("TAT_Min", "mean"),
-        )
-    )
-    ev_all["Is_Rerun"] = ev_all["Max_Run"] > 1
-    per_date_test = (
-        ev_all.groupby(
-            ["Arrival_Date", COL_TEST_NAME, "Assay_Category"], as_index=False
-        )
-        .agg(
-            Unique_Samples=("Unique_Tube_ID", "count"),
-            Rerun_Samples=("Is_Rerun", "sum"),
-            Avg_TAT_Min=("Avg_TAT", "mean"),
-        )
-        .round(2)
-    )
-    per_date_test["Rerun_Rate_%"] = (
-        per_date_test["Rerun_Samples"] / per_date_test["Unique_Samples"] * 100
-    ).round(2)
-    per_date_test_csv = per_date_test.to_csv(index=False)
-
-    # 3. Per-date instrument & sample material breakdown
-    inst_by_date = (
-        valid.groupby(["Arrival_Date", COL_INSTRUMENT])["Unique_Tube_ID"]
-        .nunique()
-        .reset_index(name="Unique_Tubes")
-        .to_csv(index=False)
-    )
-    mat_by_date = (
-        valid.groupby(["Arrival_Date", COL_MATERIAL])["Unique_Tube_ID"]
-        .nunique()
-        .reset_index(name="Unique_Tubes")
-        .to_csv(index=False)
+    avg_tat = (
+        round(float(tat_series.mean()), 2) if tat_series.notna().any() else 0.0
     )
 
+    return {
+        "Date": str(date_label),
+        "Total_Tests": tot_rows,
+        "Unique_Tubes": uniq_tubes,
+        "CC_Tests": cc_n,
+        "IM_Tests": im_n,
+        "CC_IM_Split": f"{cc_pct_val}% : {im_pct_val}%",
+        "Rerun_Pairs": rerun_pairs,
+        "Rerun_Rate_%": rerun_pct,
+        "Avg_TAT_Min": avg_tat,
+    }
+
+
+def run_offline_comparison_bot(
+    query, df_all, df_day, selected_date, peak_test_date, peak_sample_date
+):
+    """Parse natural-language comparison queries locally using pandas."""
+    q_raw = query.strip()
+    q_lower = q_raw.lower()
+
+    valid_all = df_all.dropna(subset=["Arrival_Date"]).copy()
+    all_dates_str = sorted([str(d) for d in valid_all["Arrival_Date"].unique()])
+
+    # 1. Detect target date(s) mentioned in query
+    mentioned_dates = [d for d in all_dates_str if d in q_raw]
+    if "peak test" in q_lower and str(peak_test_date) not in mentioned_dates:
+        mentioned_dates.append(str(peak_test_date))
+    if (
+        "peak sample" in q_lower or "peak tube" in q_lower
+    ) and str(peak_sample_date) not in mentioned_dates:
+        mentioned_dates.append(str(peak_sample_date))
+
+    # --- MODE A: DATE-TO-DATE COMPARISON ---
+    if len(mentioned_dates) >= 2 and (
+        "compare" in q_lower or "vs" in q_lower or "versus" in q_lower or "between" in q_lower or "day" in q_lower or "date" in q_lower
+    ):
+        d1_str, d2_str = mentioned_dates[0], mentioned_dates[1]
+        df_d1 = valid_all[valid_all["Arrival_Date"].astype(str) == d1_str]
+        df_d2 = valid_all[valid_all["Arrival_Date"].astype(str) == d2_str]
+
+        k1 = compute_date_kpis(df_d1, d1_str)
+        k2 = compute_date_kpis(df_d2, d2_str)
+
+        comp_rows = [
+            {
+                "Metric": "Total Test Rows",
+                d1_str: f"{k1['Total_Tests']:,}",
+                d2_str: f"{k2['Total_Tests']:,}",
+                "Difference (D1 - D2)": f"{k1['Total_Tests'] - k2['Total_Tests']:+,}",
+            },
+            {
+                "Metric": "Unique Sample Tubes",
+                d1_str: f"{k1['Unique_Tubes']:,}",
+                d2_str: f"{k2['Unique_Tubes']:,}",
+                "Difference (D1 - D2)": f"{k1['Unique_Tubes'] - k2['Unique_Tubes']:+,}",
+            },
+            {
+                "Metric": "Clinical Chemistry (CC)",
+                d1_str: f"{k1['CC_Tests']:,}",
+                d2_str: f"{k2['CC_Tests']:,}",
+                "Difference (D1 - D2)": f"{k1['CC_Tests'] - k2['CC_Tests']:+,}",
+            },
+            {
+                "Metric": "Immunoassay (IM)",
+                d1_str: f"{k1['IM_Tests']:,}",
+                d2_str: f"{k2['IM_Tests']:,}",
+                "Difference (D1 - D2)": f"{k1['IM_Tests'] - k2['IM_Tests']:+,}",
+            },
+            {
+                "Metric": "CC : IM Split (%)",
+                d1_str: k1["CC_IM_Split"],
+                d2_str: k2["CC_IM_Split"],
+                "Difference (D1 - D2)": "—",
+            },
+            {
+                "Metric": "Rerun Sample-Test Pairs",
+                d1_str: f"{k1['Rerun_Pairs']:,}",
+                d2_str: f"{k2['Rerun_Pairs']:,}",
+                "Difference (D1 - D2)": f"{k1['Rerun_Pairs'] - k2['Rerun_Pairs']:+,}",
+            },
+            {
+                "Metric": "Overall Rerun Rate (%)",
+                d1_str: f"{k1['Rerun_Rate_%']:.2f}%",
+                d2_str: f"{k2['Rerun_Rate_%']:.2f}%",
+                "Difference (D1 - D2)": f"{k1['Rerun_Rate_%'] - k2['Rerun_Rate_%']:+.2f}%",
+            },
+            {
+                "Metric": "Avg Scan-to-Result TAT (min)",
+                d1_str: f"{k1['Avg_TAT_Min']:.2f} min",
+                d2_str: f"{k2['Avg_TAT_Min']:.2f} min",
+                "Difference (D1 - D2)": f"{k1['Avg_TAT_Min'] - k2['Avg_TAT_Min']:+.2f} min",
+            },
+        ]
+        comp_df = pd.DataFrame(comp_rows)
+        return (
+            f"### 📅 Date Comparison: `{d1_str}` vs. `{d2_str}`\n"
+            + comp_df.to_markdown(index=False)
+        )
+
+    # Determine active date slice for test/instrument queries
+    active_date_str = mentioned_dates[0] if len(mentioned_dates) == 1 else str(selected_date)
+    df_scope = (
+        valid_all[valid_all["Arrival_Date"].astype(str) == active_date_str].copy()
+        if len(mentioned_dates) == 1
+        else df_day.copy()
+    )
+    df_scope["TAT_Scan_to_Result"] = (
+        df_scope["ResultDateTime"] - df_scope["FirstScanDateTime"]
+    ).dt.total_seconds() / 60
+
+    # --- MODE B: TEST-TO-TEST COMPARISON ---
+    available_tests = sorted(
+        df_scope[COL_TEST_NAME].dropna().astype(str).unique().tolist(),
+        key=len,
+        reverse=True,
+    )
+    matched_tests = []
+    q_padded = f" {re.sub(r'[^a-zA-Z0-9_+\\-]', ' ', q_lower)} "
+    for t in available_tests:
+        t_clean = re.sub(r"[^a-zA-Z0-9_+\-]", " ", t.lower()).strip()
+        if t_clean and f" {t_clean} " in q_padded and t not in matched_tests:
+            matched_tests.append(t)
+
+    if matched_tests:
+        test_rows = []
+        for t_name in matched_tests:
+            sub = df_scope[df_scope[COL_TEST_NAME].astype(str) == t_name]
+            if sub.empty:
+                continue
+            uniq_ev = sub.groupby("Unique_Tube_ID")[COL_RESULT_NUM].max()
+            n_samples = int(len(uniq_ev))
+            n_reruns = int((uniq_ev > 1).sum())
+            rerun_rt = round(n_reruns / n_samples * 100, 2) if n_samples else 0.0
+            avg_tat = (
+                round(float(sub["TAT_Scan_to_Result"].mean()), 2)
+                if sub["TAT_Scan_to_Result"].notna().any()
+                else 0.0
+            )
+            cat_label = sub["Assay_Category"].iloc[0]
+            earliest_t = format_time_24h(sub["FirstScanDateTime"].min())
+            latest_t = format_time_24h(sub["FirstScanDateTime"].max())
+            peak_hr = int(sub["FirstScanDateTime"].dt.hour.mode().iloc[0])
+
+            test_rows.append({
+                "Test Name": t_name,
+                "Category": "CC" if "CC" in cat_label else "IM",
+                "Unique Samples": n_samples,
+                "Rerun Samples": n_reruns,
+                "Rerun Rate (%)": f"{rerun_rt:.2f}%",
+                "Avg TAT (min)": f"{avg_tat:.2f} min",
+                "Earliest Scan (24h)": earliest_t,
+                "Peak Slot (24h)": format_hour_window_24h(peak_hr),
+                "Latest Scan (24h)": latest_t,
+                "_raw_samples": n_samples,
+                "_raw_rerun": rerun_rt,
+                "_raw_tat": avg_tat,
+            })
+
+        if test_rows:
+            res_df = pd.DataFrame(test_rows)
+            display_cols = [
+                "Test Name",
+                "Category",
+                "Unique Samples",
+                "Rerun Samples",
+                "Rerun Rate (%)",
+                "Avg TAT (min)",
+                "Earliest Scan (24h)",
+                "Peak Slot (24h)",
+                "Latest Scan (24h)",
+            ]
+            msg = f"### 🧪 Test Comparison on `{active_date_str}`\n" + res_df[
+                display_cols
+            ].to_markdown(index=False)
+
+            if len(test_rows) == 2:
+                t1, t2 = test_rows[0], test_rows[1]
+                diff_samples = t1["_raw_samples"] - t2["_raw_samples"]
+                diff_rerun = t1["_raw_rerun"] - t2["_raw_rerun"]
+                diff_tat = t1["_raw_tat"] - t2["_raw_tat"]
+                msg += (
+                    f"\n\n**Direct Delta (`{t1['Test Name']}` vs. `{t2['Test Name']}`):** "
+                    f"Volume: `{diff_samples:+,}` samples | "
+                    f"Rerun Rate: `{diff_rerun:+.2f}%` | "
+                    f"Avg TAT: `{diff_tat:+.2f} min`"
+                )
+            return msg
+
+    # --- MODE C: TOP / RANKING QUERIES (RERUN, TAT, VOLUME, INSTRUMENT, SAMPLE TYPE) ---
+    top_n_match = re.search(r"\btop\s+(\d+)\b", q_lower)
+    top_n = int(top_n_match.group(1)) if top_n_match else 5
+    top_n = min(max(top_n, 1), 25)
+
+    if "rerun" in q_lower:
+        ev = df_scope.groupby(
+            [COL_TEST_NAME, "Assay_Category", "Unique_Tube_ID"], as_index=False
+        )[COL_RESULT_NUM].max()
+        ev["Is_Rerun"] = ev[COL_RESULT_NUM] > 1
+        r_sum = (
+            ev.groupby([COL_TEST_NAME, "Assay_Category"], as_index=False)
+            .agg(
+                Unique_Samples=("Unique_Tube_ID", "count"),
+                Rerun_Samples=("Is_Rerun", "sum"),
+            )
+            .rename(columns={COL_TEST_NAME: "Test Name"})
+        )
+        r_sum["Rerun Rate (%)"] = (
+            r_sum["Rerun_Samples"] / r_sum["Unique_Samples"] * 100
+        ).round(2)
+        r_sum = r_sum.sort_values(
+            by=["Rerun Rate (%)", "Rerun_Samples"], ascending=[False, False]
+        ).head(top_n)
+        return (
+            f"### 🔄 Top {top_n} Assays by Rerun Rate on `{active_date_str}`\n"
+            + r_sum.to_markdown(index=False)
+        )
+
+    if "tat" in q_lower or "slow" in q_lower or "fast" in q_lower or "duration" in q_lower:
+        tat_sum = (
+            df_scope.groupby([COL_TEST_NAME, "Assay_Category"], as_index=False)[
+                "TAT_Scan_to_Result"
+            ]
+            .agg(Sample_Count="count", Avg_TAT_Min="mean")
+            .round(2)
+            .rename(columns={COL_TEST_NAME: "Test Name"})
+        )
+        if "fast" in q_lower or "shortest" in q_lower:
+            tat_sum = tat_sum[tat_sum["Sample_Count"] >= 5].sort_values(
+                "Avg_TAT_Min", ascending=True
+            ).head(top_n)
+            title = f"⚡ Top {top_n} Fastest Assays (Min. 5 samples) on `{active_date_str}`"
+        else:
+            tat_sum = tat_sum.sort_values("Avg_TAT_Min", ascending=False).head(
+                top_n
+            )
+            title = f"⏱️ Top {top_n} Longest TAT Assays on `{active_date_str}`"
+        return f"### {title}\n" + tat_sum.to_markdown(index=False)
+
+    if "instrument" in q_lower or "analyzer" in q_lower:
+        inst_sum = (
+            df_scope.groupby(COL_INSTRUMENT, as_index=False)
+            .agg(
+                Unique_Tubes=("Unique_Tube_ID", "nunique"),
+                Total_Tests=(COL_TEST_NAME, "count"),
+            )
+            .sort_values("Unique_Tubes", ascending=False)
+        )
+        return (
+            f"### ⚙️ Instrument Workload Comparison on `{active_date_str}`\n"
+            + inst_sum.to_markdown(index=False)
+        )
+
+    if "sample type" in q_lower or "material" in q_lower:
+        mat_sum = (
+            df_scope.groupby(COL_MATERIAL, as_index=False)
+            .agg(
+                Unique_Tubes=("Unique_Tube_ID", "nunique"),
+                Total_Tests=(COL_TEST_NAME, "count"),
+            )
+            .sort_values("Unique_Tubes", ascending=False)
+        )
+        return (
+            f"### 🩸 Sample Type Comparison on `{active_date_str}`\n"
+            + mat_sum.to_markdown(index=False)
+        )
+
+    if "volume" in q_lower or "test" in q_lower:
+        vol_sum = (
+            df_scope.groupby([COL_TEST_NAME, "Assay_Category"], as_index=False)
+            .agg(
+                Unique_Samples=("Unique_Tube_ID", "nunique"),
+                Total_Test_Rows=(COL_TEST_NAME, "count"),
+            )
+            .sort_values("Unique_Samples", ascending=False)
+            .head(top_n)
+        )
+        return (
+            f"### 📊 Top {top_n} Tests by Volume on `{active_date_str}`\n"
+            + vol_sum.to_markdown(index=False)
+        )
+
+    # --- FALLBACK HELP PROMPT ---
+    sample_tests = available_tests[:3] if len(available_tests) >= 3 else available_tests
+    t_example = (
+        f"Compare {sample_tests[0]} vs {sample_tests[1]}"
+        if len(sample_tests) >= 2
+        else "Compare GLU vs TSH"
+    )
+    d_example = (
+        f"Compare {all_dates_str[0]} vs {all_dates_str[-1]}"
+        if len(all_dates_str) >= 2
+        else "Compare Peak Test Day vs Peak Sample Day"
+    )
     return (
-        f"=== DATASET DAILY OVERVIEW ===\n{daily_summary_csv}\n"
-        f"=== PER-DATE & PER-TEST METRICS (VOLUME, RERUN RATE, TAT) ===\n{per_date_test_csv}\n"
-        f"=== INSTRUMENT USAGE BY DATE (UNIQUE TUBES) ===\n{inst_by_date}\n"
-        f"=== SAMPLE MATERIAL BY DATE (UNIQUE TUBES) ===\n{mat_by_date}"
+        "I didn't recognize a specific test name or date pair in that question. Try asking:\n"
+        f"- **Compare two tests:** `{t_example}`\n"
+        f"- **Compare two dates:** `{d_example}`\n"
+        "- **Rankings:** `Top 5 rerun tests`, `Top 5 slowest TAT tests`, `Compare instruments`, or `Compare sample types`"
     )
 
 
@@ -312,7 +554,7 @@ with st.sidebar:
 if uploaded_file is None:
     st.title("🔬 Laboratory Data Analyzer Dashboard")
     st.markdown(
-        "Upload your raw lab automation export in the left sidebar to inspect daily volumes, **test rerun rates**, CC/IM assay ratios, TAT performance, instrument workloads, and **AI comparisons**."
+        "Upload your raw lab automation export in the left sidebar to inspect daily volumes, **test rerun rates**, CC/IM assay ratios, TAT performance, instrument workloads, and **instant offline comparisons**."
     )
     st.info(
         "👈 **Get Started:** Drag and drop your `.xlsx`, `.csv`, or `.txt` file into the sidebar uploader."
@@ -671,7 +913,7 @@ st.markdown("<br>", unsafe_allow_html=True)
     "🧪 Test Specific Analysis",
     "⚙️ Test combination & Instrument selection",
     "📈 Hourly Arrival Pattern",
-    "💬 AI Comparison Assistant",
+    "💬 Instant Comparison Bot",
 ])
 
 # ---------------------------------------------------------
@@ -1414,133 +1656,122 @@ with tab_hourly:
         )
 
 # ---------------------------------------------------------
-# TAB 6: AI COMPARISON ASSISTANT (GEMINI)
+# TAB 6: OFFLINE INSTANT COMPARISON BOT (NO API KEY NEEDED)
 # ---------------------------------------------------------
 with tab_chatbot:
-    st.subheader("💬 AI Lab Data Comparison Assistant")
+    st.subheader("💬 Offline Lab Data Comparison Bot")
     st.caption(
-        f"Ask questions to compare dates, tests, rerun rates, TAT durations, instruments, or sample types across your uploaded dataset. Currently viewing **{selected_date}**."
+        f"100% local & offline — compares tests, dates, rerun rates, TATs, and instruments directly in Python. Active date: **{selected_date}**."
     )
 
-    api_key = st.secrets.get("GEMINI_API_KEY")
-    if not api_key:
-        st.warning(
-            "⚠️ `GEMINI_API_KEY` not found in Streamlit Secrets. Add `GEMINI_API_KEY = \"your-key\"` in your app's **Settings → Secrets** to enable the AI Assistant."
+    if "offline_chat_history" not in st.session_state:
+        st.session_state["offline_chat_history"] = [
+            {
+                "role": "assistant",
+                "content": (
+                    f"Ready! All calculations run **100% locally** on your uploaded file ({len(sorted_dates)} dates). "
+                    "Use the quick buttons below or type any comparison query (e.g., `Compare GLU vs TSH` or `Compare 2026-10-05 vs 2026-10-06`)."
+                ),
+            }
+        ]
+
+    # Interactive Side-by-Side Test Picker + Quick Buttons
+    avail_tests_chat = sorted(
+        df[COL_TEST_NAME].dropna().astype(str).unique().tolist()
+    )
+    picker_c1, picker_c2, picker_c3 = st.columns([1.2, 1.2, 1])
+    with picker_c1:
+        comp_test_a = st.selectbox(
+            "Quick Test A:",
+            avail_tests_chat,
+            index=0 if avail_tests_chat else None,
+            key="comp_test_a",
         )
-    else:
-        if "lab_chat_history" not in st.session_state:
-            st.session_state["lab_chat_history"] = [
-                {
-                    "role": "assistant",
-                    "content": (
-                        f"Hello! I have analyzed your full lab dataset ({len(sorted_dates)} dates, "
-                        f"Peak Test Day: **{peak_test_date}**, Peak Sample Day: **{peak_sample_date}**). "
-                        f"Ask me to compare any tests, dates, rerun rates, TATs, or instruments!"
-                    ),
-                }
-            ]
-
-        # Quick Suggested Comparison Prompts
-        st.markdown("**⚡ Quick Comparison Prompts:**")
-        q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
-        quick_prompt = None
-        if q_col1.button(
-            "📊 Compare Peak Test vs. Peak Sample Day",
+    with picker_c2:
+        comp_test_b = st.selectbox(
+            "Quick Test B:",
+            avail_tests_chat,
+            index=1 if len(avail_tests_chat) > 1 else 0,
+            key="comp_test_b",
+        )
+    with picker_c3:
+        st.markdown("<br>", unsafe_allow_html=True)
+        compare_selected_btn = st.button(
+            "⚖️ Compare Selected Tests",
             use_container_width=True,
-        ):
-            quick_prompt = f"Create a side-by-side comparison table comparing Peak Test Day ({peak_test_date}) and Peak Sample Day ({peak_sample_date}) across total tests, unique tubes, CC/IM split, rerun rate, and average TAT."
-        if q_col2.button(
-            f"🔄 Top 5 Rerun Tests on {selected_date}",
-            use_container_width=True,
-        ):
-            quick_prompt = f"On {selected_date}, list and compare the top 5 tests with the highest rerun rates (showing unique samples, rerun count, rerun rate %, and average TAT)."
-        if q_col3.button(
-            f"⏱️ Slowest vs. Fastest Tests ({selected_date})",
-            use_container_width=True,
-        ):
-            quick_prompt = f"Compare the 5 tests with the longest average TAT vs. the 5 tests with the shortest average TAT on {selected_date} (with at least 10 samples)."
-        if q_col4.button("🗑️ Clear Chat", use_container_width=True):
-            st.session_state["lab_chat_history"] = []
-            st.rerun()
-
-        st.markdown("---")
-
-        # Render Chat History
-        chat_container = st.container(height=420)
-        with chat_container:
-            for msg in st.session_state["lab_chat_history"]:
-                with st.chat_message(msg["role"]):
-                    st.markdown(msg["content"])
-
-        # User Question Input Form
-        with st.form("ai_chat_form", clear_on_submit=True):
-            inp_col, btn_col = st.columns([5, 1])
-            user_question = inp_col.text_input(
-                "Ask a comparison question...",
-                placeholder=f"e.g., Compare rerun rate and TAT between GLU and TSH on {selected_date}",
-                label_visibility="collapsed",
-            )
-            send_clicked = btn_col.form_submit_button(
-                "Ask AI ✨", use_container_width=True, type="primary"
-            )
-
-        active_prompt = quick_prompt or (
-            user_question.strip() if send_clicked and user_question.strip() else None
+            type="primary",
         )
 
-        if active_prompt:
-            st.session_state["lab_chat_history"].append({
-                "role": "user",
-                "content": active_prompt,
-            })
+    q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
+    quick_prompt = None
+    if compare_selected_btn and comp_test_a and comp_test_b:
+        quick_prompt = f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
+    if q_col1.button(
+        "📅 Compare Peak Test vs. Peak Sample Day",
+        use_container_width=True,
+    ):
+        quick_prompt = (
+            f"Compare {peak_test_date} vs {peak_sample_date}"
+            if peak_test_date != peak_sample_date
+            else f"Compare {sorted_dates[0]} vs {sorted_dates[-1]}"
+        )
+    if q_col2.button(
+        f"🔄 Top 5 Rerun Tests ({selected_date})",
+        use_container_width=True,
+    ):
+        quick_prompt = f"Top 5 rerun tests on {selected_date}"
+    if q_col3.button(
+        f"⏱️ Top 5 Slowest TAT Tests ({selected_date})",
+        use_container_width=True,
+    ):
+        quick_prompt = f"Top 5 slowest TAT tests on {selected_date}"
+    if q_col4.button("🗑️ Clear", use_container_width=True):
+        st.session_state["offline_chat_history"] = []
+        st.rerun()
 
-            with chat_container:
-                with st.chat_message("user"):
-                    st.markdown(active_prompt)
+    st.markdown("---")
 
-                with st.chat_message("assistant"):
-                    with st.spinner("Analyzing lab metrics and building comparison..."):
-                        try:
-                            dataset_context = build_ai_dataset_context(df_raw)
-                            system_instruction = (
-                                "You are an expert Clinical Laboratory Automation Data Analyst. "
-                                "Answer questions accurately using ONLY the provided dataset statistics. "
-                                "When comparing tests, dates, instruments, or sample types, present clear Markdown tables "
-                                "with exact numbers, percentages, and differences/deltas. "
-                                "Use 24-hour clock format for times and 'min' for TAT durations. "
-                                f"Currently selected dashboard date: {selected_date}. "
-                                f"Peak Test Day: {peak_test_date}. Peak Sample Day: {peak_sample_date}.\n\n"
-                                f"{dataset_context}"
-                            )
+    # Render Chat History
+    chat_container = st.container(height=400)
+    with chat_container:
+        for msg in st.session_state["offline_chat_history"]:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
 
-                            client = genai.Client(api_key=api_key)
-                            # Pass recent conversation turns for follow-up context
-                            recent_turns = "\n".join([
-                                f"{m['role'].upper()}: {m['content']}"
-                                for m in st.session_state["lab_chat_history"][-6:]
-                            ])
+    # User Question Input Form
+    with st.form("offline_chat_form", clear_on_submit=True):
+        inp_col, btn_col = st.columns([5, 1])
+        user_question = inp_col.text_input(
+            "Type a comparison query...",
+            placeholder=f"e.g., Compare GLU vs CREA or Compare {sorted_dates[0]} vs {sorted_dates[-1]}",
+            label_visibility="collapsed",
+        )
+        send_clicked = btn_col.form_submit_button(
+            "Compare ⚡", use_container_width=True, type="primary"
+        )
 
-                            response = client.models.generate_content(
-                                model="gemini-2.5-flash",
-                                contents=recent_turns,
-                                config=types.GenerateContentConfig(
-                                    system_instruction=system_instruction,
-                                    temperature=0.2,
-                                ),
-                            )
-                            answer_text = (
-                                response.text
-                                or "I could not generate a response for that query."
-                            )
-                        except Exception as e:
-                            answer_text = f"⚠️ Error querying Gemini API: `{e}`"
+    active_prompt = quick_prompt or (
+        user_question.strip() if send_clicked and user_question.strip() else None
+    )
 
-                        st.markdown(answer_text)
-                        st.session_state["lab_chat_history"].append({
-                            "role": "assistant",
-                            "content": answer_text,
-                        })
-            st.rerun()
+    if active_prompt:
+        st.session_state["offline_chat_history"].append({
+            "role": "user",
+            "content": active_prompt,
+        })
+        reply = run_offline_comparison_bot(
+            active_prompt,
+            df_raw,
+            df,
+            selected_date,
+            peak_test_date,
+            peak_sample_date,
+        )
+        st.session_state["offline_chat_history"].append({
+            "role": "assistant",
+            "content": reply,
+        })
+        st.rerun()
 
 # =========================================================
 # SIDEBAR EXCEL EXPORT GENERATOR
