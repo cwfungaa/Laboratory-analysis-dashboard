@@ -1498,10 +1498,36 @@ with tab_test_specific:
             )
 
 # ---------------------------------------------------------
-# TAB 4: TEST COMBINATIONS (DEDICATED TAB)
+# TAB 4: TEST COMBINATIONS (DEDICATED TAB WITH COLOR CODING)
 # ---------------------------------------------------------
 with tab_test_combos:
     st.subheader(f"🧩 Test Combinations & Routing ({selected_date})")
+
+    # Build a consistent color map for every unique Instrument Combination
+    unique_inst_combos = (
+        test_combo_freq["Instrument Combination"].unique().tolist()
+    )
+    inst_palette = [
+        ("#0284c7", "rgba(2, 132, 199, 0.22)", "#7dd3fc"),    # Sky Blue
+        ("#0d9488", "rgba(13, 148, 136, 0.22)", "#5eead4"),  # Teal
+        ("#f97316", "rgba(249, 115, 22, 0.22)", "#fdba74"),  # Orange
+        ("#8b5cf6", "rgba(139, 92, 246, 0.22)", "#c4b5fd"),  # Violet
+        ("#ec4899", "rgba(236, 72, 153, 0.22)", "#f9a8d4"),  # Pink
+        ("#eab308", "rgba(234, 179, 8, 0.22)", "#fde047"),   # Amber
+        ("#10b981", "rgba(16, 185, 129, 0.22)", "#6ee7b7"),  # Emerald
+        ("#6366f1", "rgba(99, 102, 241, 0.22)", "#a5b4fc"),  # Indigo
+    ]
+    chart_color_map = {
+        inst: inst_palette[i % len(inst_palette)][0]
+        for i, inst in enumerate(unique_inst_combos)
+    }
+    table_style_map = {
+        inst: (
+            inst_palette[i % len(inst_palette)][1],
+            inst_palette[i % len(inst_palette)][2],
+        )
+        for i, inst in enumerate(unique_inst_combos)
+    }
 
     # Top KPI Strip for Test Combinations
     tc_kpi1, tc_kpi2, tc_kpi3 = st.columns(3)
@@ -1536,7 +1562,7 @@ with tab_test_combos:
 
     st.markdown("---")
 
-    combo_c1, combo_c2 = st.columns([1.25, 1], gap="large")
+    combo_c1, combo_c2 = st.columns([1.2, 1.05], gap="large")
     with combo_c1:
         st.markdown("#### Top 15 Test Combinations by Sample Count")
         top_combos = test_combo_freq.head(15).iloc[::-1]
@@ -1545,6 +1571,7 @@ with tab_test_combos:
             x="Frequency",
             y="Test Combination",
             color="Instrument Combination",
+            color_discrete_map=chart_color_map,
             orientation="h",
             text="Frequency",
             labels={"Frequency": "Sample Count", "Test Combination": ""},
@@ -1567,8 +1594,19 @@ with tab_test_combos:
 
     with combo_c2:
         st.markdown("#### Complete Test Combination Table")
+
+        def style_instrument_col(val):
+            bg_color, txt_color = table_style_map.get(
+                val, ("rgba(148, 163, 184, 0.2)", "#e2e8f0")
+            )
+            return f"background-color: {bg_color}; color: {txt_color}; font-weight: 700;"
+
+        styled_test_combo_df = test_combo_freq.style.map(
+            style_instrument_col, subset=["Instrument Combination"]
+        )
+
         st.dataframe(
-            test_combo_freq,
+            styled_test_combo_df,
             use_container_width=True,
             hide_index=True,
             height=480,
