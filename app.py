@@ -162,6 +162,18 @@ def format_hour_window_24h(hour_24, with_icon=False):
     return f"🕒 {window_str}" if with_icon else window_str
 
 
+def df_to_markdown(df):
+    """Convert DataFrame to Markdown table without requiring optional 'tabulate' package."""
+    cols = [str(c) for c in df.columns]
+    header = "| " + " | ".join(cols) + " |"
+    sep = "| " + " | ".join(["---"] * len(cols)) + " |"
+    rows = [
+        "| " + " | ".join(str(val) for val in row) + " |"
+        for row in df.values
+    ]
+    return "\n".join([header, sep] + rows)
+
+
 @st.cache_data(show_spinner=False)
 def load_and_parse_data(file_bytes, file_name):
     if file_name.endswith(".csv") or file_name.endswith(".txt"):
@@ -266,7 +278,12 @@ def run_offline_comparison_bot(
 
     # --- MODE A: DATE-TO-DATE COMPARISON ---
     if len(mentioned_dates) >= 2 and (
-        "compare" in q_lower or "vs" in q_lower or "versus" in q_lower or "between" in q_lower or "day" in q_lower or "date" in q_lower
+        "compare" in q_lower
+        or "vs" in q_lower
+        or "versus" in q_lower
+        or "between" in q_lower
+        or "day" in q_lower
+        or "date" in q_lower
     ):
         d1_str, d2_str = mentioned_dates[0], mentioned_dates[1]
         df_d1 = valid_all[valid_all["Arrival_Date"].astype(str) == d1_str]
@@ -328,11 +345,13 @@ def run_offline_comparison_bot(
         comp_df = pd.DataFrame(comp_rows)
         return (
             f"### 📅 Date Comparison: `{d1_str}` vs. `{d2_str}`\n"
-            + comp_df.to_markdown(index=False)
+            + df_to_markdown(comp_df)
         )
 
     # Determine active date slice for test/instrument queries
-    active_date_str = mentioned_dates[0] if len(mentioned_dates) == 1 else str(selected_date)
+    active_date_str = (
+        mentioned_dates[0] if len(mentioned_dates) == 1 else str(selected_date)
+    )
     df_scope = (
         valid_all[valid_all["Arrival_Date"].astype(str) == active_date_str].copy()
         if len(mentioned_dates) == 1
@@ -403,9 +422,9 @@ def run_offline_comparison_bot(
                 "Peak Slot (24h)",
                 "Latest Scan (24h)",
             ]
-            msg = f"### 🧪 Test Comparison on `{active_date_str}`\n" + res_df[
-                display_cols
-            ].to_markdown(index=False)
+            msg = f"### 🧪 Test Comparison on `{active_date_str}`\n" + df_to_markdown(
+                res_df[display_cols]
+            )
 
             if len(test_rows) == 2:
                 t1, t2 = test_rows[0], test_rows[1]
@@ -446,10 +465,15 @@ def run_offline_comparison_bot(
         ).head(top_n)
         return (
             f"### 🔄 Top {top_n} Assays by Rerun Rate on `{active_date_str}`\n"
-            + r_sum.to_markdown(index=False)
+            + df_to_markdown(r_sum)
         )
 
-    if "tat" in q_lower or "slow" in q_lower or "fast" in q_lower or "duration" in q_lower:
+    if (
+        "tat" in q_lower
+        or "slow" in q_lower
+        or "fast" in q_lower
+        or "duration" in q_lower
+    ):
         tat_sum = (
             df_scope.groupby([COL_TEST_NAME, "Assay_Category"], as_index=False)[
                 "TAT_Scan_to_Result"
@@ -459,16 +483,18 @@ def run_offline_comparison_bot(
             .rename(columns={COL_TEST_NAME: "Test Name"})
         )
         if "fast" in q_lower or "shortest" in q_lower:
-            tat_sum = tat_sum[tat_sum["Sample_Count"] >= 5].sort_values(
-                "Avg_TAT_Min", ascending=True
-            ).head(top_n)
+            tat_sum = (
+                tat_sum[tat_sum["Sample_Count"] >= 5]
+                .sort_values("Avg_TAT_Min", ascending=True)
+                .head(top_n)
+            )
             title = f"⚡ Top {top_n} Fastest Assays (Min. 5 samples) on `{active_date_str}`"
         else:
             tat_sum = tat_sum.sort_values("Avg_TAT_Min", ascending=False).head(
                 top_n
             )
             title = f"⏱️ Top {top_n} Longest TAT Assays on `{active_date_str}`"
-        return f"### {title}\n" + tat_sum.to_markdown(index=False)
+        return f"### {title}\n" + df_to_markdown(tat_sum)
 
     if "instrument" in q_lower or "analyzer" in q_lower:
         inst_sum = (
@@ -481,7 +507,7 @@ def run_offline_comparison_bot(
         )
         return (
             f"### ⚙️ Instrument Workload Comparison on `{active_date_str}`\n"
-            + inst_sum.to_markdown(index=False)
+            + df_to_markdown(inst_sum)
         )
 
     if "sample type" in q_lower or "material" in q_lower:
@@ -495,7 +521,7 @@ def run_offline_comparison_bot(
         )
         return (
             f"### 🩸 Sample Type Comparison on `{active_date_str}`\n"
-            + mat_sum.to_markdown(index=False)
+            + df_to_markdown(mat_sum)
         )
 
     if "volume" in q_lower or "test" in q_lower:
@@ -510,11 +536,13 @@ def run_offline_comparison_bot(
         )
         return (
             f"### 📊 Top {top_n} Tests by Volume on `{active_date_str}`\n"
-            + vol_sum.to_markdown(index=False)
+            + df_to_markdown(vol_sum)
         )
 
     # --- FALLBACK HELP PROMPT ---
-    sample_tests = available_tests[:3] if len(available_tests) >= 3 else available_tests
+    sample_tests = (
+        available_tests[:3] if len(available_tests) >= 3 else available_tests
+    )
     t_example = (
         f"Compare {sample_tests[0]} vs {sample_tests[1]}"
         if len(sample_tests) >= 2
@@ -970,7 +998,9 @@ with tab_overview:
     with col2:
         st.subheader("⏱️ Top Tests by Volume, Assay Type & Avg TAT")
         top_tat = df_per_test_tat.head(15).iloc[::-1]
-        max_tat_cnt = int(top_tat["Total Count"].max()) if not top_tat.empty else 1
+        max_tat_cnt = (
+            int(top_tat["Total Count"].max()) if not top_tat.empty else 1
+        )
         fig_tat = px.bar(
             top_tat,
             x="Total Count",
@@ -1463,7 +1493,9 @@ with tab_workflows:
     with wf_col2:
         st.subheader("⚙️ Overall Instrument Usage")
         top_inst = inst_combo_freq.head(12).iloc[::-1]
-        max_inst_cnt = int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
+        max_inst_cnt = (
+            int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
+        )
         fig_inst = px.bar(
             top_inst,
             x="Sample Count",
@@ -1705,7 +1737,9 @@ with tab_chatbot:
     q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
     quick_prompt = None
     if compare_selected_btn and comp_test_a and comp_test_b:
-        quick_prompt = f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
+        quick_prompt = (
+            f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
+        )
     if q_col1.button(
         "📅 Compare Peak Test vs. Peak Sample Day",
         use_container_width=True,
@@ -1751,7 +1785,9 @@ with tab_chatbot:
         )
 
     active_prompt = quick_prompt or (
-        user_question.strip() if send_clicked and user_question.strip() else None
+        user_question.strip()
+        if send_clicked and user_question.strip()
+        else None
     )
 
     if active_prompt:
