@@ -1760,40 +1760,6 @@ with tab_instruments:
                 },
             )
 
-    # Full-width readable table for all instruments & their tests
-    with st.expander(
-        "📋 View Complete Instrument Summary Table (Samples, Test Runs & All Assays)",
-        expanded=True,
-    ):
-        st.dataframe(
-            inst_combo_freq[
-                [
-                    "Instrument Combination",
-                    "Sample Count",
-                    "Total Test Runs",
-                    "Distinct Assays",
-                    "Tests Performed (Count)",
-                ]
-            ],
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Sample Count": st.column_config.NumberColumn(
-                    "Samples", format="%d"
-                ),
-                "Total Test Runs": st.column_config.NumberColumn(
-                    "Total Test Runs", format="%d"
-                ),
-                "Distinct Assays": st.column_config.NumberColumn(
-                    "Assays", format="%d"
-                ),
-                "Tests Performed (Count)": st.column_config.TextColumn(
-                    "Tests Performed (Count)",
-                    width="large",
-                ),
-            },
-        )
-
 # ---------------------------------------------------------
 # TAB 6: HOURLY ARRIVAL PATTERN
 # ---------------------------------------------------------
