@@ -849,10 +849,56 @@ test_combo_freq.columns = [
     "Frequency",
 ]
 
-inst_combo_freq = (
-    sample_level_df["Instruments_Used"].value_counts().reset_index()
+# --- INSTRUMENT USAGE + TESTS BEHIND EACH INSTRUMENT ---
+df_inst_clean = df.copy()
+df_inst_clean["Inst_Clean"] = (
+    df_inst_clean[COL_INSTRUMENT].fillna("Unassigned").astype(str)
 )
-inst_combo_freq.columns = ["Instrument Combination", "Sample Count"]
+
+# Map each Unique_Tube_ID to its Instrument Combination
+tube_inst_map = sample_level_df[["Unique_Tube_ID", "Instruments_Used"]]
+df_with_inst_combo = df_inst_clean.merge(
+    tube_inst_map, on="Unique_Tube_ID", how="left"
+)
+
+# Build per-instrument-combination test summary (Top tests & full list)
+inst_test_breakdown = (
+    df_with_inst_combo.groupby(["Instruments_Used", COL_TEST_NAME])
+    .size()
+    .reset_index(name="Test_Runs")
+    .sort_values(
+        by=["Instruments_Used", "Test_Runs"], ascending=[True, False]
+    )
+)
+
+inst_summary_records = []
+for inst_combo_val, cnt_samples in (
+    sample_level_df["Instruments_Used"].value_counts().items()
+):
+    sub_tests = inst_test_breakdown[
+        inst_test_breakdown["Instruments_Used"] == inst_combo_val
+    ]
+    total_runs_on_inst = int(sub_tests["Test_Runs"].sum())
+    all_tests_str = ", ".join(
+        f"{r[COL_TEST_NAME]} ({int(r['Test_Runs'])})"
+        for _, r in sub_tests.iterrows()
+    )
+    top_tests_hover = ", ".join(
+        f"{r[COL_TEST_NAME]} ({int(r['Test_Runs'])})"
+        for _, r in sub_tests.head(8).iterrows()
+    )
+    if len(sub_tests) > 8:
+        top_tests_hover += f" + {len(sub_tests) - 8} more"
+
+    inst_summary_records.append({
+        "Instrument Combination": inst_combo_val,
+        "Sample Count": int(cnt_samples),
+        "Total Test Runs": total_runs_on_inst,
+        "Tests Performed (Count)": all_tests_str,
+        "Top_Tests_Hover": top_tests_hover,
+    })
+
+inst_combo_freq = pd.DataFrame(inst_summary_records)
 
 sample_type_freq = sample_level_df["Sample_Type"].value_counts().reset_index()
 sample_type_freq.columns = ["Sample Type", "Count"]
@@ -1453,7 +1499,7 @@ with tab_test_specific:
 # TAB 4: TEST COMBINATION & INSTRUMENT SELECTION
 # ---------------------------------------------------------
 with tab_workflows:
-    wf_col1, wf_col2 = st.columns([1.2, 1], gap="large")
+    wf_col1, wf_col2 = st.columns([1.15, 1.05], gap="large")
 
     with wf_col1:
         st.subheader("🧪 Top Test & Instrument Combinations")
@@ -1491,7 +1537,7 @@ with tab_workflows:
             )
 
     with wf_col2:
-        st.subheader("⚙️ Overall Instrument Usage")
+        st.subheader("⚙️ Overall Instrument Usage & Tests Performed")
         top_inst = inst_combo_freq.head(12).iloc[::-1]
         max_inst_cnt = (
             int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
@@ -1504,22 +1550,90 @@ with tab_workflows:
             text="Sample Count",
             color="Sample Count",
             color_continuous_scale="Teal",
+            custom_data=["Total Test Runs", "Top_Tests_Hover"],
             labels={"Instrument Combination": ""},
             height=450,
             template="plotly_white",
         )
-        fig_inst.update_traces(textposition="outside", cliponaxis=False)
+        fig_inst.update_traces(
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                "<b>Instrument(s):</b> %{y}<br>"
+                "<b>Sample Count:</b> %{x:,}<br>"
+                "<b>Total Test Runs:</b> %{customdata[0]:,}<br>"
+                "<b>Top Tests:</b> %{customdata[1]}<extra></extra>"
+            ),
+        )
         fig_inst.update_xaxes(range=[0, max(max_inst_cnt * 1.15, 2)])
         fig_inst.update_layout(
             coloraxis_showscale=False, margin=dict(l=10, r=20, t=40, b=10)
         )
         st.plotly_chart(fig_inst, use_container_width=True)
-        with st.expander("View Instrument Usage Data Table", expanded=True):
+
+        with st.expander(
+            "View Instrument Usage & Tests Data Table", expanded=True
+        ):
             st.dataframe(
-                inst_combo_freq,
+                inst_combo_freq[
+                    [
+                        "Instrument Combination",
+                        "Sample Count",
+                        "Total Test Runs",
+                        "Tests Performed (Count)",
+                    ]
+                ],
                 use_container_width=True,
                 hide_index=True,
-                height=260,
+                height=240,
+                column_config={
+                    "Tests Performed (Count)": st.column_config.TextColumn(
+                        "Tests Performed (Count)",
+                        width="large",
+                    ),
+                },
+            )
+
+        # Interactive Drill-Down: Inspect all tests behind a selected instrument
+        if not inst_combo_freq.empty:
+            st.markdown("#### 🔍 Inspect Tests Behind an Instrument")
+            selected_inst_combo = st.selectbox(
+                "Select Instrument / Combination:",
+                options=inst_combo_freq["Instrument Combination"].tolist(),
+                key="inst_drilldown_select",
+            )
+            inst_specific_tests = (
+                inst_test_breakdown[
+                    inst_test_breakdown["Instruments_Used"]
+                    == selected_inst_combo
+                ]
+                .copy()
+                .rename(
+                    columns={
+                        COL_TEST_NAME: "Test Name",
+                        "Test_Runs": "Test Runs",
+                    }
+                )
+            )
+            tot_runs_sel = int(inst_specific_tests["Test Runs"].sum())
+            inst_specific_tests["Share (%)"] = (
+                (inst_specific_tests["Test Runs"] / tot_runs_sel * 100).round(2)
+                if tot_runs_sel > 0
+                else 0.0
+            )
+            st.dataframe(
+                inst_specific_tests[["Test Name", "Test Runs", "Share (%)"]],
+                use_container_width=True,
+                hide_index=True,
+                height=220,
+                column_config={
+                    "Share (%)": st.column_config.ProgressColumn(
+                        "Share of Instrument Runs (%)",
+                        format="%.1f%%",
+                        min_value=0,
+                        max_value=100,
+                    )
+                },
             )
 
 # ---------------------------------------------------------
@@ -1826,7 +1940,7 @@ with pd.ExcelWriter(output, engine="openpyxl") as writer:
     test_combo_freq.to_excel(
         writer, sheet_name="Test & Inst Combos", index=False
     )
-    inst_combo_freq.to_excel(
+    inst_combo_freq.drop(columns=["Top_Tests_Hover"], errors="ignore").to_excel(
         writer, sheet_name="Overall Inst Combos", index=False
     )
     daily_overview_display.to_excel(
