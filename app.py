@@ -138,6 +138,27 @@ def combine_date_time(date_series, time_series):
     return pd.to_datetime(combined, errors="coerce")
 
 
+def format_time_ampm(dt_val):
+    """Format timestamp into 12-hour time with 'a.m.' / 'p.m.'."""
+    if pd.isna(dt_val):
+        return "N/A"
+    hour_12 = dt_val.strftime("%I").lstrip("0") or "12"
+    suffix = "a.m." if dt_val.hour < 12 else "p.m."
+    return f"{hour_12}:{dt_val.strftime('%M:%S')} {suffix}"
+
+
+def format_hour_ampm(hour_24):
+    """Format 0-23 hour integer into readable 'a.m.' / 'p.m.' window."""
+    if hour_24 == 0:
+        return "12:00 a.m."
+    elif hour_24 < 12:
+        return f"{hour_24}:00 a.m."
+    elif hour_24 == 12:
+        return "12:00 p.m."
+    else:
+        return f"{hour_24 - 12}:00 p.m."
+
+
 @st.cache_data(show_spinner=False)
 def load_and_parse_data(file_bytes, file_name):
     if file_name.endswith(".csv") or file_name.endswith(".txt"):
@@ -542,12 +563,12 @@ k8.metric(
 st.markdown("<br>", unsafe_allow_html=True)
 
 # =========================================================
-# TABBED WORKSPACE (Rerun Rate Analysis after Assay & Volume Overview)
+# TABBED WORKSPACE
 # =========================================================
-tab_overview, tab_reruns, tab_first_scan, tab_workflows, tab_hourly = st.tabs([
+tab_overview, tab_reruns, tab_test_specific, tab_workflows, tab_hourly = st.tabs([
     "🧬 Assay & Volume Overview",
     "🔄 Rerun Rate Analysis",
-    "🕒 First Scan Time Explorer",
+    "🧪 Test Specific Analysis",
     "⚙️ Test & Instrument Workflows",
     "📈 Hourly Arrival Pattern",
 ])
@@ -851,10 +872,10 @@ with tab_reruns:
             st.info("No rows with `ResultNumber > 1` found on this date.")
 
 # ---------------------------------------------------------
-# TAB 3: TEST FIRST SCAN TIME EXPLORER
+# TAB 3: TEST SPECIFIC ANALYSIS
 # ---------------------------------------------------------
-with tab_first_scan:
-    st.subheader(f"🕒 Test First Scan Time Explorer ({selected_date})")
+with tab_test_specific:
+    st.subheader(f"🧪 Test Specific Analysis ({selected_date})")
 
     test_counts_on_date = df[COL_TEST_NAME].dropna().astype(str).value_counts()
     available_tests = sorted(test_counts_on_date.index.tolist())
@@ -880,29 +901,32 @@ with tab_first_scan:
         )
 
         if not df_test.empty:
-            first_scan_earliest = (
-                df_test["FirstScanDateTime"].min().strftime("%H:%M:%S")
+            first_scan_earliest = format_time_ampm(
+                df_test["FirstScanDateTime"].min()
             )
-            first_scan_median = (
-                df_test["FirstScanDateTime"].median().strftime("%H:%M:%S")
-            )
-            first_scan_latest = (
-                df_test["FirstScanDateTime"].max().strftime("%H:%M:%S")
+            first_scan_latest = format_time_ampm(
+                df_test["FirstScanDateTime"].max()
             )
             df_test["Scan_Hour"] = df_test["FirstScanDateTime"].dt.hour
-            peak_hour = int(df_test["Scan_Hour"].mode().iloc[0])
+            hour_counts_series = df_test["Scan_Hour"].value_counts()
+            peak_hour = int(hour_counts_series.idxmax())
+            peak_hour_count = int(hour_counts_series.max())
+            peak_hour_label = format_hour_ampm(peak_hour)
             avg_test_tat = df_test["TAT_Scan_to_Result"].mean()
 
             with col_t_summary:
                 m1, m2, m3, m4, m5 = st.columns(5)
                 m1.metric("Test Volume", f"{len(df_test):,}")
-                m2.metric("Earliest Scan", first_scan_earliest)
-                m3.metric("Median Scan", first_scan_median)
-                m4.metric("Latest Scan", first_scan_latest)
+                m2.metric("Earliest First Scan", first_scan_earliest)
+                m3.metric(
+                    "Peak Hour of First Scan",
+                    peak_hour_label,
+                    f"{peak_hour_count:,} tests",
+                )
+                m4.metric("Latest First Scan", first_scan_latest)
                 m5.metric(
-                    "Peak Hr / Avg TAT",
-                    f"{peak_hour:02d}:00",
-                    f"{avg_test_tat:.1f}m TAT"
+                    "Avg Scan-Result TAT",
+                    f"{avg_test_tat:.1f} min"
                     if pd.notna(avg_test_tat)
                     else "N/A",
                 )
@@ -915,7 +939,7 @@ with tab_first_scan:
                     .value_counts()
                     .reindex(range(24), fill_value=0)
                 )
-                hr_labels = [f"{h:02d}:00" for h in range(24)]
+                hr_labels = [format_hour_ampm(h) for h in range(24)]
                 fig_test_hr = px.bar(
                     x=hr_labels,
                     y=hr_test_counts.values,
@@ -939,11 +963,9 @@ with tab_first_scan:
                 )
                 df_test["FirstScanTime_Str"] = df_test[
                     "FirstScanDateTime"
-                ].dt.strftime("%H:%M:%S")
-                df_test["ResultTime_Str"] = (
-                    df_test["ResultDateTime"]
-                    .dt.strftime("%H:%M:%S")
-                    .fillna("N/A")
+                ].apply(format_time_ampm)
+                df_test["ResultTime_Str"] = df_test["ResultDateTime"].apply(
+                    format_time_ampm
                 )
 
                 fig_test_scatter = px.scatter(
@@ -980,7 +1002,7 @@ with tab_first_scan:
                 st.plotly_chart(fig_test_scatter, use_container_width=True)
 
             with st.expander(
-                f"📋 View All First Scan Timestamps for {selected_test} ({len(df_test):,} rows)",
+                f"📋 View All Timestamps for {selected_test} ({len(df_test):,} rows)",
                 expanded=True,
             ):
                 test_log_export = pd.DataFrame({
@@ -992,15 +1014,15 @@ with tab_first_scan:
                     "FirstScanDate": df_test["FirstScanDateTime"].dt.strftime(
                         "%Y-%m-%d"
                     ),
-                    "FirstScanTime": df_test["FirstScanDateTime"].dt.strftime(
-                        "%H:%M:%S"
+                    "FirstScanTime": df_test["FirstScanDateTime"].apply(
+                        format_time_ampm
                     ),
-                    "ResultTime": df_test["ResultDateTime"].dt.strftime(
-                        "%H:%M:%S"
+                    "ResultTime": df_test["ResultDateTime"].apply(
+                        format_time_ampm
                     ),
-                    "ValidationTime": df_test[
-                        "ValidationDateTime"
-                    ].dt.strftime("%H:%M:%S"),
+                    "ValidationTime": df_test["ValidationDateTime"].apply(
+                        format_time_ampm
+                    ),
                     "Scan-to-Result TAT (Min)": df_test[
                         "TAT_Scan_to_Result"
                     ].round(2),
@@ -1015,7 +1037,7 @@ with tab_first_scan:
     else:
         with col_t_summary:
             st.info(
-                "👈 Select a specific test from the dropdown on the left to inspect its earliest, median, and latest First Scan times, hourly arrival distribution, and sample-level timestamps."
+                "👈 Select a specific test from the dropdown on the left to inspect its earliest first scan, peak hour of first scan, latest first scan, hourly distribution, and sample-level timestamps."
             )
 
 # ---------------------------------------------------------
@@ -1107,7 +1129,7 @@ with tab_hourly:
         .value_counts()
         .reindex(range(24), fill_value=0)
     )
-    hours_labels = [f"{h:02d}:00" for h in range(24)]
+    hours_labels = [format_hour_ampm(h) for h in range(24)]
 
     fig_hourly = make_subplots(specs=[[{"secondary_y": True}]])
 
@@ -1154,7 +1176,7 @@ with tab_hourly:
         margin=dict(l=10, r=10, t=30, b=10),
         height=450,
     )
-    fig_hourly.update_xaxes(title_text="Hour of Day (00:00 - 23:59)")
+    fig_hourly.update_xaxes(title_text="Hour of Day (12:00 a.m. - 11:00 p.m.)")
     fig_hourly.update_yaxes(
         title_text="Number of Tubes",
         title_font=dict(color="#0d9488"),
@@ -1198,7 +1220,7 @@ with pd.ExcelWriter(output, engine="openpyxl") as writer:
         ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
     if test_log_export is not None:
         safe_sheet = re.sub(
-            r"[\\/*?:\[\]]", "_", f"FirstScan_{selected_test}"
+            r"[\\/*?:\[\]]", "_", f"TestAnalysis_{selected_test}"
         )[:31]
         test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
     df.drop(
