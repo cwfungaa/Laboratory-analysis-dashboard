@@ -20,30 +20,58 @@ st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 3.5rem;
         padding-bottom: 2rem;
     }
     div[data-testid="metric-container"] {
-        background-color: #ffffff;
-        border: 1px solid #e2e8f0;
+        background-color: rgba(14, 165, 233, 0.06);
+        border: 1px solid rgba(148, 163, 184, 0.25);
         border-left: 4px solid #0ea5e9;
         padding: 14px 18px;
         border-radius: 10px;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
     }
     div[data-testid="metric-container"] label {
-        font-size: 0.82rem !important;
+        font-size: 0.85rem !important;
         font-weight: 600 !important;
-        color: #475569 !important;
     }
+
+    /* Enlarged Button-Style Tab Bar */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-        border-bottom: 1px solid #e2e8f0;
+        gap: 12px;
+        background-color: rgba(148, 163, 184, 0.12);
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        flex-wrap: wrap;
     }
     .stTabs [data-baseweb="tab"] {
-        padding: 10px 18px;
-        border-radius: 8px 8px 0 0;
-        font-weight: 600;
+        height: 52px;
+        padding: 12px 24px;
+        background-color: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 8px;
+        transition: all 0.2s ease;
+    }
+    .stTabs [data-baseweb="tab"] p {
+        font-size: 1.05rem !important;
+        font-weight: 700 !important;
+        margin: 0 !important;
+    }
+    .stTabs [data-baseweb="tab"]:hover {
+        background-color: rgba(2, 132, 199, 0.18);
+        border-color: #0284c7;
+        transform: translateY(-1px);
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #0284c7 !important;
+        border-color: #0284c7 !important;
+        box-shadow: 0 4px 10px rgba(2, 132, 199, 0.3) !important;
+    }
+    .stTabs [aria-selected="true"] p {
+        color: #ffffff !important;
+    }
+    .stTabs [data-baseweb="tab-highlight"] {
+        display: none;
     }
     </style>
 """,
@@ -467,23 +495,20 @@ daily_overview_display.columns = [
 # =========================================================
 # HEADER & TOP KPI RIBBON
 # =========================================================
-header_col1, header_col2 = st.columns([2.5, 1.5])
-with header_col1:
-    st.title("🔬 Laboratory Data Analyzer")
-    st.caption(
-        f"Showing operational analytics for **{selected_date}**  •  "
-        f"Dataset Peak Tests: `{peak_test_date}` ({daily_stats.loc[peak_test_date, 'Test_Count']:,})  |  "
-        f"Peak Tubes: `{peak_sample_date}` ({daily_stats.loc[peak_sample_date, 'Sample_Count']:,})"
-    )
+st.title("🔬 Laboratory Data Analyzer")
+st.caption(
+    f"Showing operational analytics for **{selected_date}**  •  "
+    f"Dataset Peak Tests: `{peak_test_date}` ({daily_stats.loc[peak_test_date, 'Test_Count']:,})  |  "
+    f"Peak Tubes: `{peak_sample_date}` ({daily_stats.loc[peak_sample_date, 'Sample_Count']:,})"
+)
 
-with header_col2:
-    with st.expander("📅 All Dates Volume Overview"):
-        st.dataframe(
-            daily_overview_display,
-            use_container_width=True,
-            hide_index=True,
-            height=200,
-        )
+with st.expander("📅 View All Dates Volume Overview"):
+    st.dataframe(
+        daily_overview_display,
+        use_container_width=True,
+        hide_index=True,
+        height=220,
+    )
 
 k1, k2, k3, k4, k5, k6, k7, k8 = st.columns(8)
 avg_overall_tat = df["TAT_Scan_to_Result"].mean()
@@ -517,18 +542,115 @@ k8.metric(
 st.markdown("<br>", unsafe_allow_html=True)
 
 # =========================================================
-# TABBED WORKSPACE
+# TABBED WORKSPACE (Rerun Rate Analysis after Assay & Volume Overview)
 # =========================================================
-tab_reruns, tab_overview, tab_first_scan, tab_workflows, tab_hourly = st.tabs([
-    "🔄 Rerun Rate Analysis",
+tab_overview, tab_reruns, tab_first_scan, tab_workflows, tab_hourly = st.tabs([
     "🧬 Assay & Volume Overview",
+    "🔄 Rerun Rate Analysis",
     "🕒 First Scan Time Explorer",
     "⚙️ Test & Instrument Workflows",
     "📈 Hourly Arrival Pattern",
 ])
 
 # ---------------------------------------------------------
-# TAB 1: RERUN RATE ANALYSIS
+# TAB 1: ASSAY & VOLUME OVERVIEW
+# ---------------------------------------------------------
+with tab_overview:
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.subheader(
+            f"🧬 Clinical Chemistry (CC) vs. Immunoassay (IM) — {cc_to_im_split_str}"
+        )
+        fig_assay = px.pie(
+            assay_summary_df,
+            values="Total Tests",
+            names="Assay Category",
+            hole=0.48,
+            color="Assay Category",
+            color_discrete_map={
+                "Clinical Chemistry (CC)": "#0284c7",
+                "Immunoassay (IM)": "#f97316",
+            },
+            height=370,
+            template="plotly_white",
+        )
+        fig_assay.update_traces(
+            textposition="inside", textinfo="percent+label+value"
+        )
+        fig_assay.update_layout(margin=dict(l=10, r=10, t=20, b=10))
+        st.plotly_chart(fig_assay, use_container_width=True)
+        with st.expander("View CC vs. IM Summary & Ratio Table"):
+            st.dataframe(
+                assay_summary_excel, use_container_width=True, hide_index=True
+            )
+
+        st.subheader("🩸 Sample Material Distribution")
+        fig_mat = px.pie(
+            sample_type_freq,
+            values="Count",
+            names="Sample Type",
+            hole=0.48,
+            color_discrete_sequence=px.colors.qualitative.Set2,
+            height=370,
+            template="plotly_white",
+        )
+        fig_mat.update_traces(textposition="inside", textinfo="percent+label")
+        fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
+        st.plotly_chart(fig_mat, use_container_width=True)
+        with st.expander("View Sample Material Data Table"):
+            st.dataframe(
+                sample_type_freq, use_container_width=True, hide_index=True
+            )
+
+    with col2:
+        st.subheader("⏱️ Top Tests by Volume, Assay Type & Avg TAT")
+        top_tat = df_per_test_tat.head(15).iloc[::-1]
+        fig_tat = px.bar(
+            top_tat,
+            x="Total Count",
+            y="Test Name",
+            color="Assay Category",
+            orientation="h",
+            text=top_tat.apply(
+                lambda r: f"{r['Total Count']} ({r['Avg Scan-to-Result TAT (Min)']}m)",
+                axis=1,
+            ),
+            hover_data=["Assay Category", "Avg Scan-to-Result TAT (Min)"],
+            color_discrete_map={
+                "Clinical Chemistry (CC)": "#0284c7",
+                "Immunoassay (IM)": "#f97316",
+            },
+            labels={
+                "Test Name": "",
+                "Avg Scan-to-Result TAT (Min)": "Avg TAT (min)",
+            },
+            height=480,
+            template="plotly_white",
+        )
+        fig_tat.update_traces(textposition="outside")
+        fig_tat.update_layout(
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                title="",
+            ),
+            margin=dict(l=10, r=55, t=40, b=10),
+        )
+        st.plotly_chart(fig_tat, use_container_width=True)
+        with st.expander("View All Test Volumes & TAT Table", expanded=True):
+            st.dataframe(
+                df_per_test_tat,
+                use_container_width=True,
+                hide_index=True,
+                height=260,
+            )
+
+# ---------------------------------------------------------
+# TAB 2: RERUN RATE ANALYSIS
 # ---------------------------------------------------------
 with tab_reruns:
     st.subheader(f"🔄 Test Rerun Rate Breakdown ({selected_date})")
@@ -727,103 +849,6 @@ with tab_reruns:
             )
         else:
             st.info("No rows with `ResultNumber > 1` found on this date.")
-
-# ---------------------------------------------------------
-# TAB 2: ASSAY & VOLUME OVERVIEW
-# ---------------------------------------------------------
-with tab_overview:
-    col1, col2 = st.columns(2, gap="large")
-
-    with col1:
-        st.subheader(
-            f"🧬 Clinical Chemistry (CC) vs. Immunoassay (IM) — {cc_to_im_split_str}"
-        )
-        fig_assay = px.pie(
-            assay_summary_df,
-            values="Total Tests",
-            names="Assay Category",
-            hole=0.48,
-            color="Assay Category",
-            color_discrete_map={
-                "Clinical Chemistry (CC)": "#0284c7",
-                "Immunoassay (IM)": "#f97316",
-            },
-            height=370,
-            template="plotly_white",
-        )
-        fig_assay.update_traces(
-            textposition="inside", textinfo="percent+label+value"
-        )
-        fig_assay.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_assay, use_container_width=True)
-        with st.expander("View CC vs. IM Summary & Ratio Table"):
-            st.dataframe(
-                assay_summary_excel, use_container_width=True, hide_index=True
-            )
-
-        st.subheader("🩸 Sample Material Distribution")
-        fig_mat = px.pie(
-            sample_type_freq,
-            values="Count",
-            names="Sample Type",
-            hole=0.48,
-            color_discrete_sequence=px.colors.qualitative.Set2,
-            height=370,
-            template="plotly_white",
-        )
-        fig_mat.update_traces(textposition="inside", textinfo="percent+label")
-        fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_mat, use_container_width=True)
-        with st.expander("View Sample Material Data Table"):
-            st.dataframe(
-                sample_type_freq, use_container_width=True, hide_index=True
-            )
-
-    with col2:
-        st.subheader("⏱️ Top Tests by Volume, Assay Type & Avg TAT")
-        top_tat = df_per_test_tat.head(15).iloc[::-1]
-        fig_tat = px.bar(
-            top_tat,
-            x="Total Count",
-            y="Test Name",
-            color="Assay Category",
-            orientation="h",
-            text=top_tat.apply(
-                lambda r: f"{r['Total Count']} ({r['Avg Scan-to-Result TAT (Min)']}m)",
-                axis=1,
-            ),
-            hover_data=["Assay Category", "Avg Scan-to-Result TAT (Min)"],
-            color_discrete_map={
-                "Clinical Chemistry (CC)": "#0284c7",
-                "Immunoassay (IM)": "#f97316",
-            },
-            labels={
-                "Test Name": "",
-                "Avg Scan-to-Result TAT (Min)": "Avg TAT (min)",
-            },
-            height=480,
-            template="plotly_white",
-        )
-        fig_tat.update_traces(textposition="outside")
-        fig_tat.update_layout(
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1,
-                title="",
-            ),
-            margin=dict(l=10, r=55, t=40, b=10),
-        )
-        st.plotly_chart(fig_tat, use_container_width=True)
-        with st.expander("View All Test Volumes & TAT Table", expanded=True):
-            st.dataframe(
-                df_per_test_tat,
-                use_container_width=True,
-                hide_index=True,
-                height=260,
-            )
 
 # ---------------------------------------------------------
 # TAB 3: TEST FIRST SCAN TIME EXPLORER
@@ -1148,11 +1173,11 @@ with tab_hourly:
 # =========================================================
 output = io.BytesIO()
 with pd.ExcelWriter(output, engine="openpyxl") as writer:
-    rerun_summary_df.to_excel(
-        writer, sheet_name="Rerun Rate Summary", index=False
-    )
     assay_summary_excel.to_excel(
         writer, sheet_name="Assay Summary (CC vs IM)", index=False
+    )
+    rerun_summary_df.to_excel(
+        writer, sheet_name="Rerun Rate Summary", index=False
     )
     df_per_test_tat.to_excel(
         writer, sheet_name="Test TAT Details", index=False
