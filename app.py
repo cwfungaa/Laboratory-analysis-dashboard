@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 # =========================================================
-# PAGE CONFIG & CUSTOM CSS STYLING
+# PAGE CONFIG & THEME TOGGLE
 # =========================================================
 st.set_page_config(
     page_title="Lab Data Analyzer",
@@ -16,27 +16,71 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Initialize theme state (defaults to Dark Mode)
+if "dark_mode" not in st.session_state:
+    st.session_state["dark_mode"] = True
+
+with st.sidebar:
+    st.session_state["dark_mode"] = st.toggle(
+        "🌙 Dark Mode" if st.session_state["dark_mode"] else "☀️ Light Mode",
+        value=st.session_state["dark_mode"],
+        key="theme_toggle_widget",
+    )
+
+is_dark = st.session_state["dark_mode"]
+plotly_template = "plotly_dark" if is_dark else "plotly_white"
+
+# Theme-aware color tokens
+if is_dark:
+    app_bg = "#0e1117"
+    sidebar_bg = "#161b22"
+    text_primary = "#f8fafc"
+    text_muted = "#94a3b8"
+    tab_hover_text = "#f8fafc"
+    tab_active_color = "#38bdf8"
+    metric_bg = "rgba(14, 165, 233, 0.08)"
+else:
+    app_bg = "#ffffff"
+    sidebar_bg = "#f8fafc"
+    text_primary = "#0f172a"
+    text_muted = "#475569"
+    tab_hover_text = "#0f172a"
+    tab_active_color = "#0284c7"
+    metric_bg = "rgba(14, 165, 233, 0.06)"
+
 st.markdown(
-    """
+    f"""
     <style>
-    .block-container {
+    /* Global App & Sidebar Theme Overrides */
+    .stApp {{
+        background-color: {app_bg};
+        color: {text_primary};
+    }}
+    section[data-testid="stSidebar"] {{
+        background-color: {sidebar_bg};
+    }}
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label, .stApp span {{
+        color: {text_primary};
+    }}
+
+    .block-container {{
         padding-top: 3.5rem;
         padding-bottom: 2rem;
-    }
-    div[data-testid="metric-container"] {
-        background-color: rgba(14, 165, 233, 0.06);
+    }}
+    div[data-testid="metric-container"] {{
+        background-color: {metric_bg};
         border: 1px solid rgba(148, 163, 184, 0.25);
         border-left: 4px solid #0ea5e9;
         padding: 14px 18px;
         border-radius: 10px;
-    }
-    div[data-testid="metric-container"] label {
+    }}
+    div[data-testid="metric-container"] label {{
         font-size: 0.85rem !important;
         font-weight: 600 !important;
-    }
+    }}
 
-    /* Clean Borderless Underline Tab Bar (No Rectangles) */
-    .stTabs [data-baseweb="tab-list"] {
+    /* Clean Borderless Underline Tab Bar (Theme-Aware) */
+    .stTabs [data-baseweb="tab-list"] {{
         gap: 24px;
         background-color: transparent !important;
         padding: 0 4px;
@@ -44,8 +88,8 @@ st.markdown(
         border-bottom: 1px solid rgba(148, 163, 184, 0.25) !important;
         border-radius: 0 !important;
         flex-wrap: wrap;
-    }
-    .stTabs [data-baseweb="tab"] {
+    }}
+    .stTabs [data-baseweb="tab"] {{
         height: 48px;
         padding: 8px 4px 12px 4px;
         background-color: transparent !important;
@@ -54,35 +98,35 @@ st.markdown(
         border-radius: 0 !important;
         box-shadow: none !important;
         transition: all 0.2s ease;
-    }
-    .stTabs [data-baseweb="tab"] p {
+    }}
+    .stTabs [data-baseweb="tab"] p {{
         font-size: 1.02rem !important;
         font-weight: 600 !important;
-        color: #94a3b8 !important;
+        color: {text_muted} !important;
         margin: 0 !important;
-    }
-    .stTabs [data-baseweb="tab"]:hover {
+    }}
+    .stTabs [data-baseweb="tab"]:hover {{
         background-color: transparent !important;
         border-bottom: 3px solid rgba(56, 189, 248, 0.45) !important;
-    }
-    .stTabs [data-baseweb="tab"]:hover p {
-        color: #f8fafc !important;
-    }
-    .stTabs [aria-selected="true"] {
+    }}
+    .stTabs [data-baseweb="tab"]:hover p {{
+        color: {tab_hover_text} !important;
+    }}
+    .stTabs [aria-selected="true"] {{
         background-color: transparent !important;
         border: none !important;
-        border-bottom: 3px solid #38bdf8 !important;
+        border-bottom: 3px solid {tab_active_color} !important;
         box-shadow: none !important;
-    }
-    .stTabs [aria-selected="true"] p {
-        color: #38bdf8 !important;
+    }}
+    .stTabs [aria-selected="true"] p {{
+        color: {tab_active_color} !important;
         font-weight: 700 !important;
-    }
+    }}
     /* Hide Streamlit's default red indicator */
     .stTabs [data-baseweb="tab-highlight"],
-    .stTabs [data-baseweb="tab-border"] {
+    .stTabs [data-baseweb="tab-border"] {{
         display: none !important;
-    }
+    }}
     </style>
 """,
     unsafe_allow_html=True,
@@ -590,9 +634,9 @@ if uploaded_file is None:
 
     with st.expander("ℹ️ Supported Columns & Logic Reference"):
         st.markdown(f"""
-        * **Core Identifiers:** `{COL_SAMPLE_ID}`, `{COL_TEST_NAME}`, `{COL_MATERIAL}`, `{COL_ACN}`, `{COL_INSTRUMENT}`
-        * **Rerun Tracking:** `{COL_RESULT_NUM}` (`1` = initial run, `> 1` = rerun). Rerun rates are calculated at the unique sample-test level (`Unique_Tube_ID` + `{COL_TEST_NAME}`).
-        * **Timestamps:** `{COL_REG_DATE}` / `{COL_FIRST_SCAN_DATE}` / `{COL_RESULT_DATE}` / `{COL_VAL_DATE}` + corresponding Time columns.
+- **Core Identifiers:** `{COL_SAMPLE_ID}`, `{COL_TEST_NAME}`, `{COL_MATERIAL}`, `{COL_ACN}`, `{COL_INSTRUMENT}`
+- **Rerun Tracking:** `{COL_RESULT_NUM}` (`1` = initial run, `> 1` = rerun). Rerun rates are calculated at the unique sample-test level (`Unique_Tube_ID` + `{COL_TEST_NAME}`).
+- **Timestamps:** `{COL_REG_DATE}` / `{COL_FIRST_SCAN_DATE}` / `{COL_RESULT_DATE}` / `{COL_VAL_DATE}` + corresponding Time columns.
         """)
     st.stop()
 
@@ -1013,7 +1057,7 @@ with tab_overview:
                 "Immunoassay (IM)": "#f97316",
             },
             height=370,
-            template="plotly_white",
+            template=plotly_template,
         )
         fig_assay.update_traces(
             textposition="inside", textinfo="percent+label+value"
@@ -1033,7 +1077,7 @@ with tab_overview:
             hole=0.48,
             color_discrete_sequence=px.colors.qualitative.Set2,
             height=370,
-            template="plotly_white",
+            template=plotly_template,
         )
         fig_mat.update_traces(textposition="inside", textinfo="percent+label")
         fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
@@ -1069,7 +1113,7 @@ with tab_overview:
                 "Avg Scan-to-Result TAT (Min)": "Avg TAT (min)",
             },
             height=480,
-            template="plotly_white",
+            template=plotly_template,
         )
         fig_tat.update_traces(textposition="outside", cliponaxis=False)
         fig_tat.update_xaxes(range=[0, max(max_tat_cnt * 1.22, 2)])
@@ -1211,7 +1255,7 @@ with tab_reruns:
                 },
                 labels={"Test Name": "", "Rerun Rate (%)": "Rerun Rate (%)"},
                 height=460,
-                template="plotly_white",
+                template=plotly_template,
             )
             fig_rerun.update_traces(textposition="outside", cliponaxis=False)
             fig_rerun.update_xaxes(range=[0, max(max_rerun_pct_chart * 1.25, 2)])
@@ -1393,7 +1437,7 @@ with tab_test_specific:
                     title=f"Hourly First Scan Distribution — {selected_test}",
                     color_discrete_sequence=["#0284c7"],
                     height=370,
-                    template="plotly_white",
+                    template=plotly_template,
                 )
                 fig_test_hr.update_traces(
                     textposition="outside",
@@ -1447,7 +1491,7 @@ with tab_test_specific:
                     },
                     title=f"Exact First Scan Timeline by Instrument — {selected_test}",
                     height=370,
-                    template="plotly_white",
+                    template=plotly_template,
                 )
                 fig_test_scatter.update_xaxes(tickformat="%H:%M")
                 fig_test_scatter.update_traces(
@@ -1503,19 +1547,20 @@ with tab_test_specific:
 with tab_test_combos:
     st.subheader(f"🧩 Test Combinations & Routing ({selected_date})")
 
-    # Build a consistent color map for every unique Instrument Combination
+    # Build a consistent, theme-aware color map for every unique Instrument Combination
     unique_inst_combos = (
         test_combo_freq["Instrument Combination"].unique().tolist()
     )
+    badge_text = "#f8fafc" if is_dark else "#0f172a"
     inst_palette = [
-        ("#0284c7", "rgba(2, 132, 199, 0.22)", "#7dd3fc"),    # Sky Blue
-        ("#0d9488", "rgba(13, 148, 136, 0.22)", "#5eead4"),  # Teal
-        ("#f97316", "rgba(249, 115, 22, 0.22)", "#fdba74"),  # Orange
-        ("#8b5cf6", "rgba(139, 92, 246, 0.22)", "#c4b5fd"),  # Violet
-        ("#ec4899", "rgba(236, 72, 153, 0.22)", "#f9a8d4"),  # Pink
-        ("#eab308", "rgba(234, 179, 8, 0.22)", "#fde047"),   # Amber
-        ("#10b981", "rgba(16, 185, 129, 0.22)", "#6ee7b7"),  # Emerald
-        ("#6366f1", "rgba(99, 102, 241, 0.22)", "#a5b4fc"),  # Indigo
+        ("#0284c7", "rgba(2, 132, 199, 0.22)", badge_text),    # Sky Blue
+        ("#0d9488", "rgba(13, 148, 136, 0.22)", badge_text),  # Teal
+        ("#f97316", "rgba(249, 115, 22, 0.22)", badge_text),  # Orange
+        ("#8b5cf6", "rgba(139, 92, 246, 0.22)", badge_text),  # Violet
+        ("#ec4899", "rgba(236, 72, 153, 0.22)", badge_text),  # Pink
+        ("#eab308", "rgba(234, 179, 8, 0.22)", badge_text),   # Amber
+        ("#10b981", "rgba(16, 185, 129, 0.22)", badge_text),  # Emerald
+        ("#6366f1", "rgba(99, 102, 241, 0.22)", badge_text),  # Indigo
     ]
     chart_color_map = {
         inst: inst_palette[i % len(inst_palette)][0]
@@ -1576,7 +1621,7 @@ with tab_test_combos:
             text="Frequency",
             labels={"Frequency": "Sample Count", "Test Combination": ""},
             height=480,
-            template="plotly_white",
+            template=plotly_template,
         )
         fig_combos.update_layout(
             barmode="stack",
@@ -1597,7 +1642,7 @@ with tab_test_combos:
 
         def style_instrument_col(val):
             bg_color, txt_color = table_style_map.get(
-                val, ("rgba(148, 163, 184, 0.2)", "#e2e8f0")
+                val, ("rgba(148, 163, 184, 0.2)", badge_text)
             )
             return f"background-color: {bg_color}; color: {txt_color}; font-weight: 700;"
 
@@ -1686,7 +1731,7 @@ with tab_instruments:
             ],
             labels={"Instrument Combination": ""},
             height=410,
-            template="plotly_white",
+            template=plotly_template,
         )
         fig_inst.update_traces(
             textposition="outside",
@@ -1827,7 +1872,7 @@ with tab_hourly:
 
     fig_hourly.update_layout(
         hovermode="x unified",
-        template="plotly_white",
+        template=plotly_template,
         legend=dict(
             orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
         ),
@@ -1892,7 +1937,7 @@ with tab_hourly:
 
     fig_hourly_mat.update_layout(
         hovermode="x unified",
-        template="plotly_white",
+        template=plotly_template,
         legend=dict(
             orientation="h",
             yanchor="bottom",
