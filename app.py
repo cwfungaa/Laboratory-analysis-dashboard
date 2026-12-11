@@ -28,9 +28,9 @@ with st.sidebar:
     )
 
 is_dark = st.session_state["dark_mode"]
-plotly_template = "plotly_dark" if is_dark else "plotly_white"
+plotly_template = "plotly_white"  # Keep all graphs on a clean white background
 
-# Theme-aware color tokens
+# Theme-aware color tokens for the UI
 if is_dark:
     app_bg = "#0e1117"
     sidebar_bg = "#161b22"
@@ -61,6 +61,14 @@ st.markdown(
     }}
     .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label, .stApp span {{
         color: {text_primary};
+    }}
+
+    /* Clean Rounded Card Frame for White Charts */
+    div[data-testid="stPlotlyChart"] {{
+        background-color: #ffffff;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 12px;
+        padding: 8px;
     }}
 
     .block-container {{
@@ -1063,7 +1071,7 @@ with tab_overview:
             textposition="inside", textinfo="percent+label+value"
         )
         fig_assay.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_assay, use_container_width=True)
+        st.plotly_chart(fig_assay, use_container_width=True, theme=None)
         with st.expander("View CC vs. IM Summary & Ratio Table"):
             st.dataframe(
                 assay_summary_excel, use_container_width=True, hide_index=True
@@ -1081,7 +1089,7 @@ with tab_overview:
         )
         fig_mat.update_traces(textposition="inside", textinfo="percent+label")
         fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_mat, use_container_width=True)
+        st.plotly_chart(fig_mat, use_container_width=True, theme=None)
         with st.expander("View Sample Material Data Table"):
             st.dataframe(
                 sample_type_freq, use_container_width=True, hide_index=True
@@ -1128,7 +1136,7 @@ with tab_overview:
             ),
             margin=dict(l=10, r=20, t=40, b=10),
         )
-        st.plotly_chart(fig_tat, use_container_width=True)
+        st.plotly_chart(fig_tat, use_container_width=True, theme=None)
         with st.expander("View All Test Volumes & TAT Table", expanded=True):
             st.dataframe(
                 df_per_test_tat,
@@ -1270,7 +1278,7 @@ with tab_reruns:
                 ),
                 margin=dict(l=10, r=20, t=40, b=10),
             )
-            st.plotly_chart(fig_rerun, use_container_width=True)
+            st.plotly_chart(fig_rerun, use_container_width=True, theme=None)
         else:
             st.success(
                 "🎉 No reruns recorded for the selected filters on this date!"
@@ -1455,7 +1463,7 @@ with tab_test_specific:
                 fig_test_hr.update_layout(
                     margin=dict(l=10, r=10, t=50, b=10),
                 )
-                st.plotly_chart(fig_test_hr, use_container_width=True)
+                st.plotly_chart(fig_test_hr, use_container_width=True, theme=None)
 
             with chart_c2:
                 df_test["Instrument_Label"] = (
@@ -1500,7 +1508,7 @@ with tab_test_specific:
                 fig_test_scatter.update_layout(
                     showlegend=False, margin=dict(l=10, r=10, t=50, b=10)
                 )
-                st.plotly_chart(fig_test_scatter, use_container_width=True)
+                st.plotly_chart(fig_test_scatter, use_container_width=True, theme=None)
 
             with st.expander(
                 f"📋 View All Timestamps for {selected_test} ({len(df_test):,} rows)",
@@ -1635,7 +1643,7 @@ with tab_test_combos:
             ),
             margin=dict(l=10, r=10, t=40, b=10),
         )
-        st.plotly_chart(fig_combos, use_container_width=True)
+        st.plotly_chart(fig_combos, use_container_width=True, theme=None)
 
     with combo_c2:
         st.markdown("#### Complete Test Combination Table")
@@ -1749,7 +1757,7 @@ with tab_instruments:
             coloraxis_showscale=False,
             margin=dict(l=10, r=20, t=40, b=10),
         )
-        st.plotly_chart(fig_inst, use_container_width=True)
+        st.plotly_chart(fig_inst, use_container_width=True, theme=None)
 
     with inst_right:
         if not inst_combo_freq.empty:
@@ -1896,7 +1904,7 @@ with tab_hourly:
         secondary_y=True,
     )
 
-    st.plotly_chart(fig_hourly, use_container_width=True)
+    st.plotly_chart(fig_hourly, use_container_width=True, theme=None)
 
     # --- SECOND GRAPH: HOURLY ARRIVAL BY SAMPLE TYPE ---
     st.markdown("---")
@@ -1957,7 +1965,7 @@ with tab_hourly:
     )
     fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
 
-    st.plotly_chart(fig_hourly_mat, use_container_width=True)
+    st.plotly_chart(fig_hourly_mat, use_container_width=True, theme=None)
 
     with st.expander("📋 View Hourly Sample Type Arrival Table"):
         mat_table_display = hr_mat_pivot[sample_types_list].copy()
