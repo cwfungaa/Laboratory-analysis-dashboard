@@ -26,6 +26,11 @@ with st.sidebar:
         value=st.session_state["dark_mode"],
         key="theme_toggle_widget",
     )
+    export_dark_text = st.checkbox(
+        "🖤 Dark Chart Text (for PNG Export)",
+        value=True,
+        help="Ensures chart legends, titles, and axes use dark text so transparent PNG downloads are clearly visible on white slides and reports.",
+    )
 
 is_dark = st.session_state["dark_mode"]
 
@@ -39,46 +44,62 @@ PLOTLY_CONFIG = {
 
 # Theme-aware color tokens for UI & Plotly Charts
 if is_dark:
-    # Original Dark Mode styling
     app_bg = "#0e1117"
     sidebar_bg = "#161b22"
+    widget_bg = "#1e293b"
+    widget_border = "#334155"
     text_primary = "#f8fafc"
     text_muted = "#94a3b8"
+    code_bg = "#1e293b"
+    code_text = "#38bdf8"
     tab_hover_text = "#f8fafc"
     tab_active_color = "#38bdf8"
     metric_bg = "rgba(14, 165, 233, 0.08)"
-    chart_card_bg = "transparent"
-    chart_card_border = "none"
-    plotly_template = "plotly_dark"
-    chart_font_color = "#f8fafc"
-    chart_grid_color = "rgba(148, 163, 184, 0.15)"
+    chart_card_bg = "#f8fafc" if export_dark_text else "transparent"
+    chart_card_border = "1px solid #334155" if export_dark_text else "none"
+    plotly_template = "plotly_white" if export_dark_text else "plotly_dark"
+    chart_font_color = "#0f172a" if export_dark_text else "#f8fafc"
+    chart_grid_color = "#e2e8f0" if export_dark_text else "rgba(148, 163, 184, 0.15)"
 else:
-    # Refined Soft-Slate & Ice-Blue Light Mode
     app_bg = "#f1f5f9"              # Soft cool slate canvas
     sidebar_bg = "#e2e8f0"          # Distinct soft slate sidebar
+    widget_bg = "#ffffff"           # Crisp white inputs, dropdowns, & uploaders
+    widget_border = "#cbd5e1"
     text_primary = "#0f172a"        # Deep navy-slate ink
     text_muted = "#475569"          # Muted slate
+    code_bg = "#e0f2fe"             # Soft ice-blue pill for inline `code`
+    code_text = "#0369a1"           # High-contrast deep blue text
     tab_hover_text = "#0284c7"
     tab_active_color = "#0284c7"
     metric_bg = "#ffffff"           # Crisp elevated metric cards
-    chart_card_bg = "#f8fafc"       # Soft pearl-white chart surface (visible on screen)
+    chart_card_bg = "#f8fafc"       # Soft pearl-white chart surface
     chart_card_border = "1px solid #cbd5e1"
     plotly_template = "plotly_white"
-    chart_font_color = "#1e293b"
+    chart_font_color = "#0f172a" if export_dark_text else "#1e293b"
     chart_grid_color = "#e2e8f0"
 
 
 def apply_chart_theme(fig, show_legend=None):
-    """Apply consistent theme styling with transparent backgrounds for PNG export."""
+    """Apply consistent theme styling with transparent backgrounds and explicit legend font colors."""
     layout_kwargs = dict(
         template=plotly_template,
-        paper_bgcolor="rgba(0,0,0,0)",  # Transparent outer canvas on PNG export
-        plot_bgcolor="rgba(0,0,0,0)",   # Transparent inner plot area on PNG export
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         font=dict(color=chart_font_color),
+        title=dict(font=dict(color=chart_font_color)),
+        legend=dict(
+            font=dict(color=chart_font_color, size=12),
+            title=dict(font=dict(color=chart_font_color)),
+            bgcolor="rgba(0,0,0,0)",
+        ),
     )
     if show_legend is not None:
         layout_kwargs["showlegend"] = show_legend
     fig.update_layout(**layout_kwargs)
+    fig.update_traces(
+        textfont=dict(color=chart_font_color),
+        selector=dict(type="bar"),
+    )
     fig.update_xaxes(
         gridcolor=chart_grid_color,
         zerolinecolor=chart_grid_color,
@@ -97,19 +118,144 @@ def apply_chart_theme(fig, show_legend=None):
 st.markdown(
     f"""
     <style>
-    /* Global App & Sidebar Theme Overrides */
+    /* Override Streamlit Native Theme CSS Variables */
+    :root, .stApp {{
+        --background-color: {app_bg};
+        --secondary-background-color: {widget_bg};
+        --text-color: {text_primary};
+        --font: "Source Sans Pro", sans-serif;
+    }}
+
+    /* Global App, Header & Sidebar Surfaces */
     .stApp {{
-        background-color: {app_bg};
-        color: {text_primary};
+        background-color: {app_bg} !important;
+        color: {text_primary} !important;
+    }}
+    header[data-testid="stHeader"] {{
+        background-color: {app_bg} !important;
+        color: {text_primary} !important;
+    }}
+    header[data-testid="stHeader"] * {{
+        color: {text_primary} !important;
     }}
     section[data-testid="stSidebar"] {{
-        background-color: {sidebar_bg};
+        background-color: {sidebar_bg} !important;
+        border-right: 1px solid {widget_border};
     }}
-    .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label, .stApp span {{
+
+    /* Headings & Standard Body Text */
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+    .stApp p, .stApp label, .stApp li {{
         color: {text_primary};
     }}
 
-    /* Chart Container Styling (Provides on-screen card surface behind transparent plots) */
+    /* Inline Code Badges (`2026-10-05`, etc.) */
+    .stApp code {{
+        background-color: {code_bg} !important;
+        color: {code_text} !important;
+        border: 1px solid {widget_border};
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-weight: 600;
+    }}
+
+    /* Metric Cards & Delta Badges */
+    div[data-testid="stMetric"] {{
+        background-color: {metric_bg};
+        border: 1px solid {widget_border};
+        border-left: 4px solid #0ea5e9;
+        padding: 14px 18px;
+        border-radius: 10px;
+        box-shadow: {"none" if is_dark else "0 1px 3px rgba(15, 23, 42, 0.06)"};
+    }}
+    div[data-testid="stMetricLabel"] p {{
+        font-size: 0.85rem !important;
+        font-weight: 600 !important;
+        color: {text_muted} !important;
+    }}
+    div[data-testid="stMetricValue"] div {{
+        color: {text_primary} !important;
+    }}
+    div[data-testid="stMetricDelta"] > div {{
+        background-color: {"rgba(16, 185, 129, 0.18)" if is_dark else "#dcfce7"} !important;
+        color: {"#34d399" if is_dark else "#15803d"} !important;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-weight: 600;
+    }}
+    div[data-testid="stMetricDelta"] svg {{
+        fill: currentColor !important;
+    }}
+    div[data-testid="stMetricDelta"]:has(svg[data-testid="stMetricDeltaIcon-Up"]) > div {{
+        background-color: {"rgba(16, 185, 129, 0.18)" if is_dark else "#dcfce7"} !important;
+        color: {"#34d399" if is_dark else "#15803d"} !important;
+    }}
+    div[data-testid="stMetricDelta"]:has(svg[data-testid="stMetricDeltaIcon-Down"]) > div {{
+        background-color: {"rgba(244, 63, 94, 0.18)" if is_dark else "#fee2e2"} !important;
+        color: {"#fb7185" if is_dark else "#b91c1c"} !important;
+    }}
+
+    /* Sidebar & Form Widgets */
+    section[data-testid="stFileUploaderDropzone"] {{
+        background-color: {widget_bg} !important;
+        border: 1px dashed {widget_border} !important;
+        color: {text_primary} !important;
+    }}
+    section[data-testid="stFileUploaderDropzone"] * {{
+        color: {text_primary} !important;
+    }}
+    div[data-testid="stFileUploaderFile"] {{
+        background-color: {widget_bg} !important;
+        border: 1px solid {widget_border} !important;
+        border-radius: 8px;
+        padding: 6px 10px;
+    }}
+    div[data-testid="stFileUploaderFile"] * {{
+        color: {text_primary} !important;
+    }}
+
+    /* Selectboxes & Text Inputs */
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="input"] > div {{
+        background-color: {widget_bg} !important;
+        border-color: {widget_border} !important;
+        color: {text_primary} !important;
+    }}
+    div[data-baseweb="select"] span,
+    div[data-baseweb="select"] div {{
+        color: {text_primary} !important;
+    }}
+
+    /* Secondary & Primary Buttons */
+    button[data-testid="stBaseButton-secondary"] {{
+        background-color: {widget_bg} !important;
+        color: {text_primary} !important;
+        border: 1px solid {widget_border} !important;
+    }}
+    button[data-testid="stBaseButton-secondary"]:hover {{
+        border-color: #0ea5e9 !important;
+        color: #0284c7 !important;
+    }}
+    button[data-testid="stBaseButton-primary"] * {{
+        color: #ffffff !important;
+    }}
+
+    /* Toggle Switch Track Visibility */
+    label[data-baseweb="checkbox"] > div:first-child {{
+        background-color: {"#38bdf8" if is_dark else "#94a3b8"} !important;
+    }}
+
+    /* Expanders */
+    details[data-testid="stExpander"] {{
+        background-color: {widget_bg} !important;
+        border: 1px solid {widget_border} !important;
+        border-radius: 10px;
+    }}
+    details[data-testid="stExpander"] summary * {{
+        color: {text_primary} !important;
+    }}
+
+    /* Chart Container Styling */
     div[data-testid="stPlotlyChart"] {{
         background-color: {chart_card_bg};
         border: {chart_card_border};
@@ -121,26 +267,14 @@ st.markdown(
         padding-top: 3.5rem;
         padding-bottom: 2rem;
     }}
-    div[data-testid="metric-container"] {{
-        background-color: {metric_bg};
-        border: 1px solid rgba(148, 163, 184, 0.3);
-        border-left: 4px solid #0ea5e9;
-        padding: 14px 18px;
-        border-radius: 10px;
-        box-shadow: {"none" if is_dark else "0 1px 3px rgba(15, 23, 42, 0.05)"};
-    }}
-    div[data-testid="metric-container"] label {{
-        font-size: 0.85rem !important;
-        font-weight: 600 !important;
-    }}
 
-    /* Clean Borderless Underline Tab Bar (Theme-Aware) */
+    /* Clean Borderless Underline Tab Bar */
     .stTabs [data-baseweb="tab-list"] {{
         gap: 24px;
         background-color: transparent !important;
         padding: 0 4px;
         border: none !important;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.3) !important;
+        border-bottom: 1px solid {widget_border} !important;
         border-radius: 0 !important;
         flex-wrap: wrap;
     }}
@@ -177,7 +311,6 @@ st.markdown(
         color: {tab_active_color} !important;
         font-weight: 700 !important;
     }}
-    /* Hide Streamlit's default red indicator */
     .stTabs [data-baseweb="tab-highlight"],
     .stTabs [data-baseweb="tab-border"] {{
         display: none !important;
@@ -1398,832 +1531,4 @@ with tab_reruns:
                 if c in rerun_raw_df.columns
             ]
             st.dataframe(
-                rerun_raw_df[rerun_display_cols].sort_values(
-                    by=[COL_TEST_NAME, COL_SAMPLE_ID, COL_RESULT_NUM]
-                ),
-                use_container_width=True,
-                hide_index=True,
-            )
-        else:
-            st.info("No rows with `ResultNumber > 1` found on this date.")
-
-# ---------------------------------------------------------
-# TAB 3: TEST SPECIFIC ANALYSIS
-# ---------------------------------------------------------
-with tab_test_specific:
-    st.subheader(f"🧪 Test Specific Analysis ({selected_date})")
-
-    test_counts_on_date = df[COL_TEST_NAME].dropna().astype(str).value_counts()
-    available_tests = sorted(test_counts_on_date.index.tolist())
-
-    col_t_select, col_t_summary = st.columns([1.2, 2.8])
-    with col_t_select:
-        selected_test = st.selectbox(
-            "🧪 Select Test to Inspect:",
-            options=["All Tests (Overview)"] + available_tests,
-            index=0,
-            format_func=lambda t: t
-            if t == "All Tests (Overview)"
-            else f"{t} ({test_counts_on_date[t]:,} rows)",
-        )
-
-    test_log_export = None
-    if selected_test != "All Tests (Overview)":
-        df_test = (
-            df[df[COL_TEST_NAME].astype(str) == selected_test]
-            .dropna(subset=["FirstScanDateTime"])
-            .sort_values("FirstScanDateTime")
-            .copy()
-        )
-
-        if not df_test.empty:
-            first_scan_earliest = format_time_24h(
-                df_test["FirstScanDateTime"].min(), with_icon=True
-            )
-            first_scan_latest = format_time_24h(
-                df_test["FirstScanDateTime"].max(), with_icon=True
-            )
-            df_test["Scan_Hour"] = df_test["FirstScanDateTime"].dt.hour
-            hour_counts_series = df_test["Scan_Hour"].value_counts()
-            peak_hour = int(hour_counts_series.idxmax())
-            peak_hour_count = int(hour_counts_series.max())
-            peak_hour_label = format_hour_window_24h(
-                peak_hour, with_icon=True
-            )
-            avg_test_tat = df_test["TAT_Scan_to_Result"].mean()
-
-            with col_t_summary:
-                m1, m2, m3, m4, m5 = st.columns(5)
-                m1.metric("Test Volume", f"{len(df_test):,}")
-                m2.metric(
-                    "Earliest First Scan (24h)",
-                    first_scan_earliest,
-                    "Time of day",
-                )
-                m3.metric(
-                    "Peak First Scan Slot (24h)",
-                    peak_hour_label,
-                    f"{peak_hour_count:,} tests",
-                )
-                m4.metric(
-                    "Latest First Scan (24h)",
-                    first_scan_latest,
-                    "Time of day",
-                )
-                m5.metric(
-                    "Avg Duration (TAT)",
-                    f"{avg_test_tat:.1f} min"
-                    if pd.notna(avg_test_tat)
-                    else "N/A",
-                    "Elapsed time",
-                )
-
-            chart_c1, chart_c2 = st.columns(2)
-
-            with chart_c1:
-                hr_test_counts = (
-                    df_test["Scan_Hour"]
-                    .value_counts()
-                    .reindex(range(24), fill_value=0)
-                )
-                hr_short_labels = [f"{h:02d}:00" for h in range(24)]
-                hr_full_windows = [format_hour_window_24h(h) for h in range(24)]
-                max_hr_val = (
-                    int(hr_test_counts.max()) if not hr_test_counts.empty else 1
-                )
-
-                fig_test_hr = px.bar(
-                    x=hr_short_labels,
-                    y=hr_test_counts.values,
-                    text=hr_test_counts.values,
-                    custom_data=[hr_full_windows],
-                    labels={
-                        "x": "Time of Day (24h Clock)",
-                        "y": "Number of Tests",
-                    },
-                    title=f"Hourly First Scan Distribution — {selected_test}",
-                    color_discrete_sequence=["#0284c7"],
-                    height=370,
-                    template=plotly_template,
-                )
-                fig_test_hr.update_traces(
-                    textposition="outside",
-                    cliponaxis=False,
-                    hovertemplate="<b>Time Window:</b> %{customdata[0]}<br><b>Tests:</b> %{y:,}<extra></extra>",
-                )
-                fig_test_hr.update_xaxes(
-                    tickmode="array",
-                    tickvals=[f"{h:02d}:00" for h in range(0, 24, 2)],
-                    tickangle=0,
-                )
-                fig_test_hr.update_yaxes(
-                    range=[0, max(max_hr_val * 1.18, 2)],
-                )
-                fig_test_hr.update_layout(
-                    margin=dict(l=10, r=10, t=50, b=10),
-                )
-                apply_chart_theme(fig_test_hr)
-                st.plotly_chart(
-                    fig_test_hr, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-                )
-
-            with chart_c2:
-                df_test["Instrument_Label"] = (
-                    df_test[COL_INSTRUMENT].fillna("Unassigned").astype(str)
-                )
-                df_test["FirstScanTime_Str"] = df_test[
-                    "FirstScanDateTime"
-                ].apply(format_time_24h)
-                df_test["ResultTime_Str"] = df_test["ResultDateTime"].apply(
-                    format_time_24h
-                )
-
-                fig_test_scatter = px.scatter(
-                    df_test,
-                    x="FirstScanDateTime",
-                    y="Instrument_Label",
-                    color="Instrument_Label",
-                    hover_data={
-                        COL_SAMPLE_ID: True,
-                        COL_RESULT_NUM: True,
-                        "FirstScanTime_Str": True,
-                        "ResultTime_Str": True,
-                        "TAT_Scan_to_Result": ":.1f",
-                        "FirstScanDateTime": False,
-                        "Instrument_Label": False,
-                    },
-                    labels={
-                        "FirstScanDateTime": "First Scan Time (24h Clock)",
-                        "Instrument_Label": "Instrument",
-                        "FirstScanTime_Str": "First Scan @ (24h)",
-                        "ResultTime_Str": "Result @ (24h)",
-                        "TAT_Scan_to_Result": "Duration / TAT (Min)",
-                    },
-                    title=f"Exact First Scan Timeline by Instrument — {selected_test}",
-                    height=370,
-                    template=plotly_template,
-                )
-                fig_test_scatter.update_xaxes(tickformat="%H:%M")
-                fig_test_scatter.update_traces(
-                    marker=dict(size=9, opacity=0.75)
-                )
-                fig_test_scatter.update_layout(
-                    margin=dict(l=10, r=10, t=50, b=10)
-                )
-                apply_chart_theme(fig_test_scatter, show_legend=False)
-                st.plotly_chart(
-                    fig_test_scatter, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-                )
-
-            with st.expander(
-                f"📋 View All Timestamps for {selected_test} ({len(df_test):,} rows)",
-                expanded=True,
-            ):
-                test_log_export = pd.DataFrame({
-                    "SampleID": df_test[COL_SAMPLE_ID],
-                    "TestName": df_test[COL_TEST_NAME],
-                    "ResultNumber": df_test[COL_RESULT_NUM],
-                    "Material": df_test[COL_MATERIAL],
-                    "Instrument": df_test[COL_INSTRUMENT],
-                    "FirstScanDate": df_test["FirstScanDateTime"].dt.strftime(
-                        "%Y-%m-%d"
-                    ),
-                    "FirstScanTime (24h)": df_test["FirstScanDateTime"].apply(
-                        format_time_24h
-                    ),
-                    "ResultTime (24h)": df_test["ResultDateTime"].apply(
-                        format_time_24h
-                    ),
-                    "ValidationTime (24h)": df_test[
-                        "ValidationDateTime"
-                    ].apply(format_time_24h),
-                    "Duration: Scan-to-Result TAT (Min)": df_test[
-                        "TAT_Scan_to_Result"
-                    ].round(2),
-                })
-                st.dataframe(
-                    test_log_export, use_container_width=True, hide_index=True
-                )
-        else:
-            st.warning(
-                f"No valid First Scan timestamps found for `{selected_test}` on `{selected_date}`."
-            )
-    else:
-        with col_t_summary:
-            st.info(
-                "👈 Select a specific test from the dropdown on the left to inspect its earliest first scan, peak first scan slot, latest first scan (24h clock), hourly distribution, and sample-level timestamps."
-            )
-
-# ---------------------------------------------------------
-# TAB 4: TEST COMBINATIONS (DEDICATED TAB WITH COLOR CODING)
-# ---------------------------------------------------------
-with tab_test_combos:
-    st.subheader(f"🧩 Test Combinations & Routing ({selected_date})")
-
-    # Build a consistent, theme-aware color map for every unique Instrument Combination
-    unique_inst_combos = (
-        test_combo_freq["Instrument Combination"].unique().tolist()
-    )
-    badge_text = "#f8fafc" if is_dark else "#0f172a"
-    inst_palette = [
-        ("#0284c7", "rgba(2, 132, 199, 0.22)", badge_text),    # Sky Blue
-        ("#0d9488", "rgba(13, 148, 136, 0.22)", badge_text),  # Teal
-        ("#f97316", "rgba(249, 115, 22, 0.22)", badge_text),  # Orange
-        ("#8b5cf6", "rgba(139, 92, 246, 0.22)", badge_text),  # Violet
-        ("#ec4899", "rgba(236, 72, 153, 0.22)", badge_text),  # Pink
-        ("#eab308", "rgba(234, 179, 8, 0.22)", badge_text),   # Amber
-        ("#10b981", "rgba(16, 185, 129, 0.22)", badge_text),  # Emerald
-        ("#6366f1", "rgba(99, 102, 241, 0.22)", badge_text),  # Indigo
-    ]
-    chart_color_map = {
-        inst: inst_palette[i % len(inst_palette)][0]
-        for i, inst in enumerate(unique_inst_combos)
-    }
-    table_style_map = {
-        inst: (
-            inst_palette[i % len(inst_palette)][1],
-            inst_palette[i % len(inst_palette)][2],
-        )
-        for i, inst in enumerate(unique_inst_combos)
-    }
-
-    # Top KPI Strip for Test Combinations
-    tc_kpi1, tc_kpi2, tc_kpi3 = st.columns(3)
-    top_test_combo_row = (
-        test_combo_freq.iloc[0] if not test_combo_freq.empty else None
-    )
-    distinct_test_combos = int(
-        sample_level_df["Test_Combination"].nunique()
-    )
-
-    tc_kpi1.metric(
-        "🏆 Top Test Combination",
-        top_test_combo_row["Test Combination"]
-        if top_test_combo_row is not None
-        else "N/A",
-        f"{top_test_combo_row['Frequency']:,} samples ({top_test_combo_row['Instrument Combination']})"
-        if top_test_combo_row is not None
-        else "",
-    )
-    tc_kpi2.metric(
-        "🔢 Distinct Test Combinations",
-        f"{distinct_test_combos:,}",
-        f"Across {len(sample_level_df):,} unique tubes",
-    )
-    tc_kpi3.metric(
-        "📊 Top Combo Share of Tubes",
-        f"{(top_test_combo_row['Frequency'] / len(sample_level_df) * 100):.1f}%"
-        if (top_test_combo_row is not None and len(sample_level_df) > 0)
-        else "0.0%",
-        "Single largest test panel",
-    )
-
-    st.markdown("---")
-
-    combo_c1, combo_c2 = st.columns([1.2, 1.05], gap="large")
-    with combo_c1:
-        st.markdown("#### Top 15 Test Combinations by Sample Count")
-        top_combos = test_combo_freq.head(15).iloc[::-1]
-        fig_combos = px.bar(
-            top_combos,
-            x="Frequency",
-            y="Test Combination",
-            color="Instrument Combination",
-            color_discrete_map=chart_color_map,
-            orientation="h",
-            text="Frequency",
-            labels={"Frequency": "Sample Count", "Test Combination": ""},
-            height=480,
-            template=plotly_template,
-        )
-        fig_combos.update_layout(
-            barmode="stack",
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1,
-                title="",
-            ),
-            margin=dict(l=10, r=10, t=40, b=10),
-        )
-        apply_chart_theme(fig_combos)
-        st.plotly_chart(
-            fig_combos, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-        )
-
-    with combo_c2:
-        st.markdown("#### Complete Test Combination Table")
-
-        def style_instrument_col(val):
-            bg_color, txt_color = table_style_map.get(
-                val, ("rgba(148, 163, 184, 0.2)", badge_text)
-            )
-            return f"background-color: {bg_color}; color: {txt_color}; font-weight: 700;"
-
-        styled_test_combo_df = test_combo_freq.style.map(
-            style_instrument_col, subset=["Instrument Combination"]
-        )
-
-        st.dataframe(
-            styled_test_combo_df,
-            use_container_width=True,
-            hide_index=True,
-            height=480,
-            column_config={
-                "Frequency": st.column_config.NumberColumn(
-                    "Sample Count", format="%d"
-                ),
-            },
-        )
-
-# ---------------------------------------------------------
-# TAB 5: INSTRUMENT SELECTION & WORKLOAD (DEDICATED TAB)
-# ---------------------------------------------------------
-with tab_instruments:
-    st.subheader(
-        f"⚙️ Instrument Selection, Workload & Assays ({selected_date})"
-    )
-
-    # 1. Instant At-a-Glance Workload Summary Ribbon (Zero Scrolling)
-    if not inst_combo_freq.empty:
-        top_by_samples = inst_combo_freq.sort_values(
-            "Sample Count", ascending=False
-        ).iloc[0]
-        top_by_tests = inst_combo_freq.sort_values(
-            "Total Test Runs", ascending=False
-        ).iloc[0]
-        most_diverse_inst = inst_combo_freq.sort_values(
-            "Distinct Assays", ascending=False
-        ).iloc[0]
-
-        w_kpi1, w_kpi2, w_kpi3, w_kpi4 = st.columns(4)
-        w_kpi1.metric(
-            "🏆 Highest Sample Workload",
-            top_by_samples["Instrument Combination"],
-            f"{top_by_samples['Sample Count']:,} samples ({top_by_samples['Total Test Runs']:,} tests)",
-        )
-        w_kpi2.metric(
-            "⚡ Highest Test Run Workload",
-            top_by_tests["Instrument Combination"],
-            f"{top_by_tests['Total Test Runs']:,} test runs ({top_by_tests['Distinct Assays']} assays)",
-        )
-        w_kpi3.metric(
-            "🧬 Broadest Assay Menu",
-            most_diverse_inst["Instrument Combination"],
-            f"{most_diverse_inst['Distinct Assays']} distinct assays",
-        )
-        w_kpi4.metric(
-            "⚙️ Active Instrument Paths",
-            f"{len(inst_combo_freq):,}",
-            f"{total_tests:,} total runs across {len(sample_level_df):,} tubes",
-        )
-        st.markdown("---")
-
-    # 2. Side-by-Side Instrument Usage Chart + Live Instrument Test Breakdown
-    inst_left, inst_right = st.columns([1.15, 1], gap="large")
-
-    with inst_left:
-        top_inst = inst_combo_freq.head(12).iloc[::-1]
-        max_inst_cnt = (
-            int(top_inst["Sample Count"].max()) if not top_inst.empty else 1
-        )
-        fig_inst = px.bar(
-            top_inst,
-            x="Sample Count",
-            y="Instrument Combination",
-            orientation="h",
-            text=top_inst.apply(
-                lambda r: f"{r['Sample Count']:,} samples | {r['Total Test Runs']:,} tests",
-                axis=1,
-            ),
-            color="Sample Count",
-            color_continuous_scale="Teal",
-            custom_data=[
-                "Total Test Runs",
-                "Distinct Assays",
-                "Top_Tests_Hover",
-            ],
-            labels={"Instrument Combination": ""},
-            height=410,
-            template=plotly_template,
-        )
-        fig_inst.update_traces(
-            textposition="outside",
-            cliponaxis=False,
-            hovertemplate=(
-                "<b>Instrument(s):</b> %{y}<br>"
-                "<b>Samples:</b> %{x:,}<br>"
-                "<b>Total Test Runs:</b> %{customdata[0]:,} (%{customdata[1]} assays)<br>"
-                "<b>Top Tests:</b> %{customdata[2]}<extra></extra>"
-            ),
-        )
-        fig_inst.update_xaxes(range=[0, max(max_inst_cnt * 1.38, 2)])
-        fig_inst.update_layout(
-            title="Samples & Test Runs by Instrument",
-            coloraxis_showscale=False,
-            margin=dict(l=10, r=20, t=40, b=10),
-        )
-        apply_chart_theme(fig_inst)
-        st.plotly_chart(
-            fig_inst, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-        )
-
-    with inst_right:
-        if not inst_combo_freq.empty:
-            selected_inst_combo = st.selectbox(
-                "🔍 Select Instrument to View Exact Tests Performed:",
-                options=inst_combo_freq["Instrument Combination"].tolist(),
-                index=0,
-                key="inst_drilldown_select",
-            )
-            sel_inst_row = inst_combo_freq[
-                inst_combo_freq["Instrument Combination"]
-                == selected_inst_combo
-            ].iloc[0]
-            st.caption(
-                f"**{selected_inst_combo}** processed **{sel_inst_row['Sample Count']:,} samples** "
-                f"and **{sel_inst_row['Total Test Runs']:,} total test runs** across **{sel_inst_row['Distinct Assays']} distinct assays**:"
-            )
-
-            inst_specific_tests = (
-                inst_test_breakdown[
-                    inst_test_breakdown["Instruments_Used"]
-                    == selected_inst_combo
-                ]
-                .copy()
-                .rename(
-                    columns={
-                        COL_TEST_NAME: "Test Name",
-                        "Test_Runs": "Test Runs",
-                    }
-                )
-            )
-            tot_runs_sel = int(inst_specific_tests["Test Runs"].sum())
-            inst_specific_tests["Share (%)"] = (
-                (inst_specific_tests["Test Runs"] / tot_runs_sel * 100).round(2)
-                if tot_runs_sel > 0
-                else 0.0
-            )
-            st.dataframe(
-                inst_specific_tests[["Test Name", "Test Runs", "Share (%)"]],
-                use_container_width=True,
-                hide_index=True,
-                height=345,
-                column_config={
-                    "Test Runs": st.column_config.NumberColumn(
-                        "Test Runs", format="%d"
-                    ),
-                    "Share (%)": st.column_config.ProgressColumn(
-                        "Share of Instrument (%)",
-                        format="%.1f%%",
-                        min_value=0,
-                        max_value=100,
-                    ),
-                },
-            )
-
-# ---------------------------------------------------------
-# TAB 6: HOURLY ARRIVAL PATTERN
-# ---------------------------------------------------------
-with tab_hourly:
-    st.subheader(
-        f"📈 Hourly Arrival Pattern — Tubes vs. CC & IM Tests ({selected_date})"
-    )
-    df["Arrival_Hour"] = df["FirstScanDateTime"].dt.hour
-    unique_tubes_df = df.drop_duplicates(subset=["Unique_Tube_ID"]).copy()
-
-    hr_tubes = (
-        unique_tubes_df["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hr_cc = (
-        df[df["Assay_Category"] == "Clinical Chemistry (CC)"]["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hr_im = (
-        df[df["Assay_Category"] == "Immunoassay (IM)"]["Arrival_Hour"]
-        .value_counts()
-        .reindex(range(24), fill_value=0)
-    )
-    hours_labels = [f"{h:02d}:00" for h in range(24)]
-    tick_2h = [f"{h:02d}:00" for h in range(0, 24, 2)]
-    hours_windows_table = [format_hour_window_24h(h) for h in range(24)]
-
-    fig_hourly = make_subplots(specs=[[{"secondary_y": True}]])
-
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_tubes.values,
-            name="Total Tubes",
-            mode="lines+markers",
-            line=dict(color="#0d9488", width=3),
-            marker=dict(size=8),
-        ),
-        secondary_y=False,
-    )
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_cc.values,
-            name="Clinical Chemistry (CC) Tests",
-            mode="lines+markers",
-            line=dict(color="#0284c7", width=2.5, dash="dash"),
-            marker=dict(size=7, symbol="square"),
-        ),
-        secondary_y=True,
-    )
-    fig_hourly.add_trace(
-        go.Scatter(
-            x=hours_labels,
-            y=hr_im.values,
-            name="Immunoassay (IM) Tests",
-            mode="lines+markers",
-            line=dict(color="#f97316", width=2.5, dash="dot"),
-            marker=dict(size=7, symbol="diamond"),
-        ),
-        secondary_y=True,
-    )
-
-    fig_hourly.update_layout(
-        hovermode="x unified",
-        template=plotly_template,
-        legend=dict(
-            orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
-        ),
-        margin=dict(l=10, r=10, t=30, b=10),
-        height=430,
-    )
-    apply_chart_theme(fig_hourly)
-    fig_hourly.update_xaxes(
-        title_text="Time of Day (24h Clock)",
-        tickmode="array",
-        tickvals=tick_2h,
-        tickangle=0,
-    )
-    fig_hourly.update_yaxes(
-        title_text="Number of Tubes",
-        title_font=dict(color="#0d9488"),
-        secondary_y=False,
-    )
-    fig_hourly.update_yaxes(
-        title_text="Number of Tests (CC & IM)",
-        title_font=dict(color="#0284c7"),
-        secondary_y=True,
-    )
-
-    st.plotly_chart(
-        fig_hourly, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-    )
-
-    # --- SECOND GRAPH: HOURLY ARRIVAL BY SAMPLE TYPE ---
-    st.markdown("---")
-    st.subheader(f"🩸 Hourly Arrival Pattern by Sample Type ({selected_date})")
-
-    unique_tubes_df["Sample_Type_Clean"] = (
-        unique_tubes_df[COL_MATERIAL].fillna("Unknown").astype(str)
-    )
-    sample_types_list = (
-        unique_tubes_df["Sample_Type_Clean"].value_counts().index.tolist()
-    )
-
-    hr_mat_pivot = (
-        unique_tubes_df.groupby(["Arrival_Hour", "Sample_Type_Clean"])
-        .size()
-        .unstack(fill_value=0)
-        .reindex(range(24), fill_value=0)
-    )
-
-    fig_hourly_mat = go.Figure()
-    palette = px.colors.qualitative.Set2 + px.colors.qualitative.Bold
-
-    for idx, mat_name in enumerate(sample_types_list):
-        if mat_name in hr_mat_pivot.columns:
-            fig_hourly_mat.add_trace(
-                go.Scatter(
-                    x=hours_labels,
-                    y=hr_mat_pivot[mat_name].values,
-                    name=mat_name,
-                    mode="lines+markers",
-                    line=dict(
-                        color=palette[idx % len(palette)],
-                        width=2.5,
-                    ),
-                    marker=dict(size=7),
-                )
-            )
-
-    fig_hourly_mat.update_layout(
-        hovermode="x unified",
-        template=plotly_template,
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            title="",
-        ),
-        margin=dict(l=10, r=10, t=35, b=10),
-        height=430,
-    )
-    apply_chart_theme(fig_hourly_mat)
-    fig_hourly_mat.update_xaxes(
-        title_text="Time of Day (24h Clock)",
-        tickmode="array",
-        tickvals=tick_2h,
-        tickangle=0,
-    )
-    fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
-
-    st.plotly_chart(
-        fig_hourly_mat, use_container_width=True, theme=None, config=PLOTLY_CONFIG
-    )
-
-    with st.expander("📋 View Hourly Sample Type Arrival Table"):
-        mat_table_display = hr_mat_pivot[sample_types_list].copy()
-        mat_table_display.index = hours_windows_table
-        mat_table_display.index.name = "Time-of-Day Window (24h)"
-        mat_table_display["Total Tubes"] = mat_table_display.sum(axis=1)
-        st.dataframe(
-            mat_table_display.reset_index(),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-# ---------------------------------------------------------
-# TAB 7: OFFLINE INSTANT COMPARISON BOT (NO API KEY NEEDED)
-# ---------------------------------------------------------
-with tab_chatbot:
-    st.subheader("💬 Offline Lab Data Comparison Bot")
-    st.caption(
-        f"100% local & offline — compares tests, dates, rerun rates, TATs, and instruments directly in Python. Active date: **{selected_date}**."
-    )
-
-    if "offline_chat_history" not in st.session_state:
-        st.session_state["offline_chat_history"] = [
-            {
-                "role": "assistant",
-                "content": (
-                    f"Ready! All calculations run **100% locally** on your uploaded file ({len(sorted_dates)} dates). "
-                    "Use the quick buttons below or type any comparison query (e.g., `Compare GLU vs TSH` or `Compare 2026-10-05 vs 2026-10-06`)."
-                ),
-            }
-        ]
-
-    # Interactive Side-by-Side Test Picker + Quick Buttons
-    avail_tests_chat = sorted(
-        df[COL_TEST_NAME].dropna().astype(str).unique().tolist()
-    )
-    picker_c1, picker_c2, picker_c3 = st.columns([1.2, 1.2, 1])
-    with picker_c1:
-        comp_test_a = st.selectbox(
-            "Quick Test A:",
-            avail_tests_chat,
-            index=0 if avail_tests_chat else None,
-            key="comp_test_a",
-        )
-    with picker_c2:
-        comp_test_b = st.selectbox(
-            "Quick Test B:",
-            avail_tests_chat,
-            index=1 if len(avail_tests_chat) > 1 else 0,
-            key="comp_test_b",
-        )
-    with picker_c3:
-        st.markdown("<br>", unsafe_allow_html=True)
-        compare_selected_btn = st.button(
-            "⚖️ Compare Selected Tests",
-            use_container_width=True,
-            type="primary",
-        )
-
-    q_col1, q_col2, q_col3, q_col4 = st.columns([1.3, 1.3, 1.3, 0.6])
-    quick_prompt = None
-    if compare_selected_btn and comp_test_a and comp_test_b:
-        quick_prompt = (
-            f"Compare {comp_test_a} vs {comp_test_b} on {selected_date}"
-        )
-    if q_col1.button(
-        "📅 Compare Peak Test vs. Peak Sample Day",
-        use_container_width=True,
-    ):
-        quick_prompt = (
-            f"Compare {peak_test_date} vs {peak_sample_date}"
-            if peak_test_date != peak_sample_date
-            else f"Compare {sorted_dates[0]} vs {sorted_dates[-1]}"
-        )
-    if q_col2.button(
-        f"🔄 Top 5 Rerun Tests ({selected_date})",
-        use_container_width=True,
-    ):
-        quick_prompt = f"Top 5 rerun tests on {selected_date}"
-    if q_col3.button(
-        f"⏱️ Top 5 Slowest TAT Tests ({selected_date})",
-        use_container_width=True,
-    ):
-        quick_prompt = f"Top 5 slowest TAT tests on {selected_date}"
-    if q_col4.button("🗑️ Clear", use_container_width=True):
-        st.session_state["offline_chat_history"] = []
-        st.rerun()
-
-    st.markdown("---")
-
-    # Render Chat History
-    chat_container = st.container(height=400)
-    with chat_container:
-        for msg in st.session_state["offline_chat_history"]:
-            with st.chat_message(msg["role"]):
-                st.markdown(msg["content"])
-
-    # User Question Input Form
-    with st.form("offline_chat_form", clear_on_submit=True):
-        inp_col, btn_col = st.columns([5, 1])
-        user_question = inp_col.text_input(
-            "Type a comparison query...",
-            placeholder=f"e.g., Compare GLU vs CREA or Compare {sorted_dates[0]} vs {sorted_dates[-1]}",
-            label_visibility="collapsed",
-        )
-        send_clicked = btn_col.form_submit_button(
-            "Compare ⚡", use_container_width=True, type="primary"
-        )
-
-    active_prompt = quick_prompt or (
-        user_question.strip()
-        if send_clicked and user_question.strip()
-        else None
-    )
-
-    if active_prompt:
-        st.session_state["offline_chat_history"].append({
-            "role": "user",
-            "content": active_prompt,
-        })
-        reply = run_offline_comparison_bot(
-            active_prompt,
-            df_raw,
-            df,
-            selected_date,
-            peak_test_date,
-            peak_sample_date,
-        )
-        st.session_state["offline_chat_history"].append({
-            "role": "assistant",
-            "content": reply,
-        })
-        st.rerun()
-
-# =========================================================
-# SIDEBAR EXCEL EXPORT GENERATOR
-# =========================================================
-output = io.BytesIO()
-with pd.ExcelWriter(output, engine="openpyxl") as writer:
-    assay_summary_excel.to_excel(
-        writer, sheet_name="Assay Summary (CC vs IM)", index=False
-    )
-    rerun_summary_df.to_excel(
-        writer, sheet_name="Rerun Rate Summary", index=False
-    )
-    df_per_test_tat.to_excel(
-        writer, sheet_name="Test TAT Details", index=False
-    )
-    test_combo_freq.to_excel(
-        writer, sheet_name="Test & Inst Combos", index=False
-    )
-    inst_combo_freq.drop(columns=["Top_Tests_Hover"], errors="ignore").to_excel(
-        writer, sheet_name="Overall Inst Combos", index=False
-    )
-    daily_overview_display.to_excel(
-        writer, sheet_name="Daily Volume Overview", index=False
-    )
-    if not rerun_raw_df.empty:
-        rerun_raw_df.drop(
-            columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-            errors="ignore",
-        ).to_excel(writer, sheet_name="Rerun Raw Records", index=False)
-    if test_log_export is not None:
-        safe_sheet = re.sub(
-            r"[\\/*?:\[\]]", "_", f"TestAnalysis_{selected_test}"
-        )[:31]
-        test_log_export.to_excel(writer, sheet_name=safe_sheet, index=False)
-    df.drop(
-        columns=["Unique_Tube_ID", "Arrival_Date", "Arrival_Hour"],
-        errors="ignore",
-    ).to_excel(writer, sheet_name="Raw Selected Date Data", index=False)
-
-excel_data = output.getvalue()
-
-with export_placeholder.container():
-    st.markdown("### 3. Export Report")
-    st.download_button(
-        label=f"📥 Download Excel ({selected_date})",
-        data=excel_data,
-        file_name=f"Lab_Report_{selected_date}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        type="primary",
-    )
+                rerun_raw_df[rerun_display_cols
