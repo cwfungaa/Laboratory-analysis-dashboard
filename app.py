@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 # =========================================================
-# PAGE CONFIG & THEME TOGGLE
+# PAGE CONFIG & AUTOMATIC THEME TOGGLE
 # =========================================================
 st.set_page_config(
     page_title="Lab Data Analyzer",
@@ -26,11 +26,6 @@ with st.sidebar:
         value=st.session_state["dark_mode"],
         key="theme_toggle_widget",
     )
-    export_dark_text = st.checkbox(
-        "🖤 Dark Chart Text (for PNG Export)",
-        value=True,
-        help="Ensures chart legends, titles, and axes use dark text so transparent PNG downloads are clearly visible on white slides and reports.",
-    )
 
 is_dark = st.session_state["dark_mode"]
 
@@ -42,7 +37,7 @@ PLOTLY_CONFIG = {
     }
 }
 
-# Theme-aware color tokens for UI & Plotly Charts
+# Automatically assign UI, Table & Plotly chart colors based on Dark vs. Light mode
 if is_dark:
     app_bg = "#0e1117"
     sidebar_bg = "#161b22"
@@ -55,11 +50,19 @@ if is_dark:
     tab_hover_text = "#f8fafc"
     tab_active_color = "#38bdf8"
     metric_bg = "rgba(14, 165, 233, 0.08)"
-    chart_card_bg = "#f8fafc" if export_dark_text else "transparent"
-    chart_card_border = "1px solid #334155" if export_dark_text else "none"
-    plotly_template = "plotly_white" if export_dark_text else "plotly_dark"
-    chart_font_color = "#0f172a" if export_dark_text else "#f8fafc"
-    chart_grid_color = "#e2e8f0" if export_dark_text else "rgba(148, 163, 184, 0.15)"
+
+    # Dark Mode Table Tokens
+    table_bg = "#161b22"
+    table_header_bg = "#1e293b"
+    table_row_hover = "#263042"
+    table_border = "#334155"
+
+    # Dark Mode Chart Settings
+    chart_card_bg = "transparent"
+    chart_card_border = "none"
+    plotly_template = "plotly_dark"
+    chart_font_color = "#f8fafc"
+    chart_grid_color = "rgba(148, 163, 184, 0.15)"
 else:
     app_bg = "#f1f5f9"              # Soft cool slate canvas
     sidebar_bg = "#e2e8f0"          # Distinct soft slate sidebar
@@ -72,19 +75,27 @@ else:
     tab_hover_text = "#0284c7"
     tab_active_color = "#0284c7"
     metric_bg = "#ffffff"           # Crisp elevated metric cards
-    chart_card_bg = "#f8fafc"       # Soft pearl-white chart surface
+
+    # Light Mode Table Tokens
+    table_bg = "#ffffff"
+    table_header_bg = "#e2e8f0"
+    table_row_hover = "#f1f5f9"
+    table_border = "#cbd5e1"
+
+    # Light Mode Chart Settings
+    chart_card_bg = "#f8fafc"
     chart_card_border = "1px solid #cbd5e1"
     plotly_template = "plotly_white"
-    chart_font_color = "#0f172a" if export_dark_text else "#1e293b"
+    chart_font_color = "#0f172a"
     chart_grid_color = "#e2e8f0"
 
 
 def apply_chart_theme(fig, show_legend=None):
-    """Apply consistent theme styling with transparent backgrounds and explicit legend font colors."""
+    """Automatically adapts chart colors to active mode with transparent PNG export."""
     layout_kwargs = dict(
         template=plotly_template,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",  # Transparent on PNG export
+        plot_bgcolor="rgba(0,0,0,0)",   # Transparent on PNG export
         font=dict(color=chart_font_color),
         title=dict(font=dict(color=chart_font_color)),
         legend=dict(
@@ -118,12 +129,32 @@ def apply_chart_theme(fig, show_legend=None):
 st.markdown(
     f"""
     <style>
-    /* Override Streamlit Native Theme CSS Variables */
-    :root, .stApp {{
+    /* Override Streamlit Native Theme & Glide Data Grid (st.dataframe) Variables */
+    :root, .stApp, div[data-testid="stDataFrame"], .dvn-scroller {{
         --background-color: {app_bg};
         --secondary-background-color: {widget_bg};
         --text-color: {text_primary};
         --font: "Source Sans Pro", sans-serif;
+
+        /* Glide Data Grid Table Variables */
+        --gdg-bg-cell: {table_bg} !important;
+        --gdg-bg-cell-medium: {table_row_hover} !important;
+        --gdg-bg-header: {table_header_bg} !important;
+        --gdg-bg-header-has-focus: {table_header_bg} !important;
+        --gdg-bg-header-hovered: {table_row_hover} !important;
+        --gdg-bg-bubble: {code_bg} !important;
+        --gdg-bg-bubble-selected: {code_bg} !important;
+        --gdg-bg-search-result: {code_bg} !important;
+        --gdg-text-dark: {text_primary} !important;
+        --gdg-text-medium: {text_muted} !important;
+        --gdg-text-light: {text_muted} !important;
+        --gdg-text-header: {text_primary} !important;
+        --gdg-text-group-header: {text_primary} !important;
+        --gdg-text-bubble: {code_text} !important;
+        --gdg-border-color: {table_border} !important;
+        --gdg-horizontal-border-color: {table_border} !important;
+        --gdg-accent-color: #0ea5e9 !important;
+        --gdg-accent-light: rgba(14, 165, 233, 0.15) !important;
     }}
 
     /* Global App, Header & Sidebar Surfaces */
@@ -157,6 +188,57 @@ st.markdown(
         padding: 2px 6px;
         border-radius: 5px;
         font-weight: 600;
+    }}
+
+    /* Interactive DataFrames & Static Tables */
+    div[data-testid="stDataFrame"] {{
+        background-color: {table_bg} !important;
+        border: 1px solid {table_border} !important;
+        border-radius: 10px !important;
+        overflow: hidden;
+    }}
+    div[data-testid="stDataFrame"] > div {{
+        background-color: {table_bg} !important;
+    }}
+    /* DataFrame Toolbar (Search / Download CSV / Fullscreen icons) */
+    div[data-testid="stElementToolbar"] {{
+        background-color: {table_header_bg} !important;
+        border: 1px solid {table_border} !important;
+        border-radius: 8px;
+    }}
+    div[data-testid="stElementToolbar"] button,
+    div[data-testid="stElementToolbar"] svg {{
+        color: {text_primary} !important;
+        fill: {text_primary} !important;
+    }}
+
+    /* Markdown Tables (Comparison Bot) & Static HTML Tables */
+    .stApp table, div[data-testid="stTable"] table {{
+        background-color: {table_bg} !important;
+        color: {text_primary} !important;
+        border-collapse: collapse !important;
+        width: 100%;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid {table_border} !important;
+    }}
+    .stApp thead tr, .stApp th {{
+        background-color: {table_header_bg} !important;
+        color: {text_primary} !important;
+        border: 1px solid {table_border} !important;
+        font-weight: 700 !important;
+        padding: 8px 12px !important;
+    }}
+    .stApp tbody tr {{
+        background-color: {table_bg} !important;
+    }}
+    .stApp tbody tr:nth-child(even) {{
+        background-color: {table_row_hover} !important;
+    }}
+    .stApp tbody td {{
+        color: {text_primary} !important;
+        border: 1px solid {table_border} !important;
+        padding: 7px 12px !important;
     }}
 
     /* Metric Cards & Delta Badges */
@@ -226,6 +308,16 @@ st.markdown(
         color: {text_primary} !important;
     }}
 
+    /* Number Input Controls */
+    div[data-testid="stNumberInput"] > div {{
+        background-color: {widget_bg} !important;
+        border-color: {widget_border} !important;
+        color: {text_primary} !important;
+    }}
+    div[data-testid="stNumberInput"] input {{
+        color: {text_primary} !important;
+    }}
+
     /* Secondary & Primary Buttons */
     button[data-testid="stBaseButton-secondary"] {{
         background-color: {widget_bg} !important;
@@ -245,7 +337,7 @@ st.markdown(
         background-color: {"#38bdf8" if is_dark else "#94a3b8"} !important;
     }}
 
-    /* Expanders */
+    /* Expanders & Chat Containers */
     details[data-testid="stExpander"] {{
         background-color: {widget_bg} !important;
         border: 1px solid {widget_border} !important;
@@ -253,6 +345,11 @@ st.markdown(
     }}
     details[data-testid="stExpander"] summary * {{
         color: {text_primary} !important;
+    }}
+    div[data-testid="stChatMessage"] {{
+        background-color: {widget_bg} !important;
+        border: 1px solid {widget_border} !important;
+        border-radius: 10px;
     }}
 
     /* Chart Container Styling */
