@@ -28,10 +28,18 @@ with st.sidebar:
     )
 
 is_dark = st.session_state["dark_mode"]
-plotly_template = "plotly_white"  # Keep all graphs on a clean white background
 
-# Theme-aware color tokens for the UI
+# High-resolution transparent PNG download settings for all charts
+PLOTLY_CONFIG = {
+    "toImageButtonOptions": {
+        "format": "png",
+        "scale": 3,
+    }
+}
+
+# Theme-aware color tokens for UI & Plotly Charts
 if is_dark:
+    # Original Dark Mode styling
     app_bg = "#0e1117"
     sidebar_bg = "#161b22"
     text_primary = "#f8fafc"
@@ -39,14 +47,52 @@ if is_dark:
     tab_hover_text = "#f8fafc"
     tab_active_color = "#38bdf8"
     metric_bg = "rgba(14, 165, 233, 0.08)"
+    chart_card_bg = "transparent"
+    chart_card_border = "none"
+    plotly_template = "plotly_dark"
+    chart_font_color = "#f8fafc"
+    chart_grid_color = "rgba(148, 163, 184, 0.15)"
 else:
-    app_bg = "#ffffff"
-    sidebar_bg = "#f8fafc"
-    text_primary = "#0f172a"
-    text_muted = "#475569"
-    tab_hover_text = "#0f172a"
+    # Refined Soft-Slate & Ice-Blue Light Mode
+    app_bg = "#f1f5f9"              # Soft cool slate canvas
+    sidebar_bg = "#e2e8f0"          # Distinct soft slate sidebar
+    text_primary = "#0f172a"        # Deep navy-slate ink
+    text_muted = "#475569"          # Muted slate
+    tab_hover_text = "#0284c7"
     tab_active_color = "#0284c7"
-    metric_bg = "rgba(14, 165, 233, 0.06)"
+    metric_bg = "#ffffff"           # Crisp elevated metric cards
+    chart_card_bg = "#f8fafc"       # Soft pearl-white chart surface (visible on screen)
+    chart_card_border = "1px solid #cbd5e1"
+    plotly_template = "plotly_white"
+    chart_font_color = "#1e293b"
+    chart_grid_color = "#e2e8f0"
+
+
+def apply_chart_theme(fig, show_legend=None):
+    """Apply consistent theme styling with transparent backgrounds for PNG export."""
+    layout_kwargs = dict(
+        template=plotly_template,
+        paper_bgcolor="rgba(0,0,0,0)",  # Transparent outer canvas on PNG export
+        plot_bgcolor="rgba(0,0,0,0)",   # Transparent inner plot area on PNG export
+        font=dict(color=chart_font_color),
+    )
+    if show_legend is not None:
+        layout_kwargs["showlegend"] = show_legend
+    fig.update_layout(**layout_kwargs)
+    fig.update_xaxes(
+        gridcolor=chart_grid_color,
+        zerolinecolor=chart_grid_color,
+        tickfont=dict(color=chart_font_color),
+        title_font=dict(color=chart_font_color),
+    )
+    fig.update_yaxes(
+        gridcolor=chart_grid_color,
+        zerolinecolor=chart_grid_color,
+        tickfont=dict(color=chart_font_color),
+        title_font=dict(color=chart_font_color),
+    )
+    return fig
+
 
 st.markdown(
     f"""
@@ -63,10 +109,10 @@ st.markdown(
         color: {text_primary};
     }}
 
-    /* Clean Rounded Card Frame for White Charts */
+    /* Chart Container Styling (Provides on-screen card surface behind transparent plots) */
     div[data-testid="stPlotlyChart"] {{
-        background-color: #ffffff;
-        border: 1px solid rgba(148, 163, 184, 0.25);
+        background-color: {chart_card_bg};
+        border: {chart_card_border};
         border-radius: 12px;
         padding: 8px;
     }}
@@ -77,10 +123,11 @@ st.markdown(
     }}
     div[data-testid="metric-container"] {{
         background-color: {metric_bg};
-        border: 1px solid rgba(148, 163, 184, 0.25);
+        border: 1px solid rgba(148, 163, 184, 0.3);
         border-left: 4px solid #0ea5e9;
         padding: 14px 18px;
         border-radius: 10px;
+        box-shadow: {"none" if is_dark else "0 1px 3px rgba(15, 23, 42, 0.05)"};
     }}
     div[data-testid="metric-container"] label {{
         font-size: 0.85rem !important;
@@ -93,7 +140,7 @@ st.markdown(
         background-color: transparent !important;
         padding: 0 4px;
         border: none !important;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.25) !important;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.3) !important;
         border-radius: 0 !important;
         flex-wrap: wrap;
     }}
@@ -115,7 +162,7 @@ st.markdown(
     }}
     .stTabs [data-baseweb="tab"]:hover {{
         background-color: transparent !important;
-        border-bottom: 3px solid rgba(56, 189, 248, 0.45) !important;
+        border-bottom: 3px solid rgba(56, 189, 248, 0.5) !important;
     }}
     .stTabs [data-baseweb="tab"]:hover p {{
         color: {tab_hover_text} !important;
@@ -1071,7 +1118,10 @@ with tab_overview:
             textposition="inside", textinfo="percent+label+value"
         )
         fig_assay.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_assay, use_container_width=True, theme=None)
+        apply_chart_theme(fig_assay)
+        st.plotly_chart(
+            fig_assay, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+        )
         with st.expander("View CC vs. IM Summary & Ratio Table"):
             st.dataframe(
                 assay_summary_excel, use_container_width=True, hide_index=True
@@ -1089,7 +1139,10 @@ with tab_overview:
         )
         fig_mat.update_traces(textposition="inside", textinfo="percent+label")
         fig_mat.update_layout(margin=dict(l=10, r=10, t=20, b=10))
-        st.plotly_chart(fig_mat, use_container_width=True, theme=None)
+        apply_chart_theme(fig_mat)
+        st.plotly_chart(
+            fig_mat, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+        )
         with st.expander("View Sample Material Data Table"):
             st.dataframe(
                 sample_type_freq, use_container_width=True, hide_index=True
@@ -1136,7 +1189,10 @@ with tab_overview:
             ),
             margin=dict(l=10, r=20, t=40, b=10),
         )
-        st.plotly_chart(fig_tat, use_container_width=True, theme=None)
+        apply_chart_theme(fig_tat)
+        st.plotly_chart(
+            fig_tat, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+        )
         with st.expander("View All Test Volumes & TAT Table", expanded=True):
             st.dataframe(
                 df_per_test_tat,
@@ -1278,7 +1334,10 @@ with tab_reruns:
                 ),
                 margin=dict(l=10, r=20, t=40, b=10),
             )
-            st.plotly_chart(fig_rerun, use_container_width=True, theme=None)
+            apply_chart_theme(fig_rerun)
+            st.plotly_chart(
+                fig_rerun, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+            )
         else:
             st.success(
                 "🎉 No reruns recorded for the selected filters on this date!"
@@ -1463,7 +1522,10 @@ with tab_test_specific:
                 fig_test_hr.update_layout(
                     margin=dict(l=10, r=10, t=50, b=10),
                 )
-                st.plotly_chart(fig_test_hr, use_container_width=True, theme=None)
+                apply_chart_theme(fig_test_hr)
+                st.plotly_chart(
+                    fig_test_hr, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+                )
 
             with chart_c2:
                 df_test["Instrument_Label"] = (
@@ -1506,9 +1568,12 @@ with tab_test_specific:
                     marker=dict(size=9, opacity=0.75)
                 )
                 fig_test_scatter.update_layout(
-                    showlegend=False, margin=dict(l=10, r=10, t=50, b=10)
+                    margin=dict(l=10, r=10, t=50, b=10)
                 )
-                st.plotly_chart(fig_test_scatter, use_container_width=True, theme=None)
+                apply_chart_theme(fig_test_scatter, show_legend=False)
+                st.plotly_chart(
+                    fig_test_scatter, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+                )
 
             with st.expander(
                 f"📋 View All Timestamps for {selected_test} ({len(df_test):,} rows)",
@@ -1643,7 +1708,10 @@ with tab_test_combos:
             ),
             margin=dict(l=10, r=10, t=40, b=10),
         )
-        st.plotly_chart(fig_combos, use_container_width=True, theme=None)
+        apply_chart_theme(fig_combos)
+        st.plotly_chart(
+            fig_combos, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+        )
 
     with combo_c2:
         st.markdown("#### Complete Test Combination Table")
@@ -1757,7 +1825,10 @@ with tab_instruments:
             coloraxis_showscale=False,
             margin=dict(l=10, r=20, t=40, b=10),
         )
-        st.plotly_chart(fig_inst, use_container_width=True, theme=None)
+        apply_chart_theme(fig_inst)
+        st.plotly_chart(
+            fig_inst, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+        )
 
     with inst_right:
         if not inst_combo_freq.empty:
@@ -1887,6 +1958,7 @@ with tab_hourly:
         margin=dict(l=10, r=10, t=30, b=10),
         height=430,
     )
+    apply_chart_theme(fig_hourly)
     fig_hourly.update_xaxes(
         title_text="Time of Day (24h Clock)",
         tickmode="array",
@@ -1904,7 +1976,9 @@ with tab_hourly:
         secondary_y=True,
     )
 
-    st.plotly_chart(fig_hourly, use_container_width=True, theme=None)
+    st.plotly_chart(
+        fig_hourly, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+    )
 
     # --- SECOND GRAPH: HOURLY ARRIVAL BY SAMPLE TYPE ---
     st.markdown("---")
@@ -1957,6 +2031,7 @@ with tab_hourly:
         margin=dict(l=10, r=10, t=35, b=10),
         height=430,
     )
+    apply_chart_theme(fig_hourly_mat)
     fig_hourly_mat.update_xaxes(
         title_text="Time of Day (24h Clock)",
         tickmode="array",
@@ -1965,7 +2040,9 @@ with tab_hourly:
     )
     fig_hourly_mat.update_yaxes(title_text="Number of Tubes")
 
-    st.plotly_chart(fig_hourly_mat, use_container_width=True, theme=None)
+    st.plotly_chart(
+        fig_hourly_mat, use_container_width=True, theme=None, config=PLOTLY_CONFIG
+    )
 
     with st.expander("📋 View Hourly Sample Type Arrival Table"):
         mat_table_display = hr_mat_pivot[sample_types_list].copy()
